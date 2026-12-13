@@ -197,7 +197,7 @@ class DigestPipeline:
         github_releases = self.sources.github_releases_for_config()
         podcasts = self.sources.podcast_sources_for_config()
 
-        rss = RSSCollector(feeds)
+        rss = RSSCollector(feeds, self.config.max_entries_per_feed)
         articles: list[dict[str, Any]] = []
         for _feed, items, err in rss.collect_feed_results():
             articles.extend(

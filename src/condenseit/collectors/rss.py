@@ -66,9 +66,17 @@ class CollectedArticle:
         }
 
 
+DEFAULT_MAX_ENTRIES_PER_FEED = 15
+
+
 class RSSCollector:
-    def __init__(self, feeds: list[FeedConfig]) -> None:
+    def __init__(
+        self,
+        feeds: list[FeedConfig],
+        max_entries_per_feed: int = DEFAULT_MAX_ENTRIES_PER_FEED,
+    ) -> None:
         self.feeds = feeds
+        self.max_entries_per_feed = max_entries_per_feed
         self.fetch_headers = digest_fetch_headers()
         self.client = httpx.Client(
             timeout=30.0,
@@ -101,7 +109,8 @@ class RSSCollector:
         source_title = parsed.feed.get("title", feed.url)
         items: list[CollectedArticle] = []
 
-        for entry in parsed.entries[:15]:
+        limit = feed.max_entries or self.max_entries_per_feed
+        for entry in parsed.entries[:limit]:
             link = entry.get("link")
             if not link:
                 continue

@@ -246,6 +246,15 @@ set in `config.yaml`:
 - `max_articles_per_category` (default `5`): cap per category when balancing.
 - `max_article_age_hours` (default `36`): exclude articles older than this many
   hours. Set to `0` to disable the age gate.
+- `max_entries_per_feed` (default `15`, range 1-500; env
+  `CONDENSEIT_MAX_ENTRIES_PER_FEED`): newest entries read from each RSS/Atom
+  feed per run. A feed can override it with `max_entries` (in a `config.yaml`
+  `feeds:` entry, or `"max_entries"` in a source's `extra_json`). A `feeds[].max_entries`
+  in `config.yaml` applies only when the feed is first seeded, like `category` and
+  `priority`; to change it later, use the source's `extra_json` or the admin API. Editing a source in the admin UI
+  or API keeps its `max_entries` unless the request sends a new value (`0`
+  clears it). Out-of-range stored values are clamped to 1-500 with a warning;
+  an invalid env value is ignored with a warning.
 - `balance_digest_categories` (default `true`): reserve a slot per category before
   filling remaining slots by rank.
 - `max_key_takeaways` (default `5`, range 1-10): number of bullet-point

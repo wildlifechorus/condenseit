@@ -103,6 +103,7 @@ def _build_source_extra(
     hide_keywords: list[str] | None = None,
     highlight_keywords: list[str] | None = None,
     require_keywords: list[str] | None = None,
+    max_entries: int | None = None,
 ) -> tuple[dict[str, Any], str, str, str | None]:
     """Return ``(extra_json_dict, feed_url, effective_type, conversion_note)``
 
@@ -183,6 +184,8 @@ def _build_source_extra(
         extra["highlight_keywords"] = highlight_keywords
     if require_keywords:
         extra["require_keywords"] = require_keywords
+    if max_entries:
+        extra["max_entries"] = min(max(int(max_entries), 1), 500)
 
     return extra, feed_url, effective_type, conversion_note
 
@@ -202,7 +205,9 @@ async def _read_source_payload(request: Request) -> dict[str, Any]:
             except (TypeError, ValueError):
                 return default
 
+        raw_max_entries = _fstr("max_entries")
         return {
+            "max_entries": _fint("max_entries", 0) if raw_max_entries else None,
             "source_type": _fstr("source_type", "rss"),
             "name": _fstr("name"),
             "url": _fstr("url"),
@@ -227,7 +232,9 @@ async def _read_source_payload(request: Request) -> dict[str, Any]:
         }
 
     body = await request.json()
+    raw_max_entries = body.get("max_entries")
     return {
+        "max_entries": None if raw_max_entries in (None, "") else int(raw_max_entries),
         "source_type": str(body.get("source_type", "rss")).strip(),
         "name": str(body.get("name", "")).strip(),
         "url": str(body.get("url", "")).strip(),
@@ -338,6 +345,7 @@ def create_admin_router(
             hide_keywords=payload["hide_keywords"],
             highlight_keywords=payload["highlight_keywords"],
             require_keywords=payload["require_keywords"],
+            max_entries=payload["max_entries"],
         )
         sources.add(effective_type, name, category, priority, feed_url, extra=extra)
         resp: dict[str, Any] = {"ok": True}
@@ -372,6 +380,12 @@ def create_admin_router(
             hide_keywords=payload["hide_keywords"],
             highlight_keywords=payload["highlight_keywords"],
             require_keywords=payload["require_keywords"],
+            # An omitted max_entries keeps the stored value; 0 clears it.
+            max_entries=(
+                payload["max_entries"]
+                if payload["max_entries"] is not None
+                else sources.stored_max_entries(source_id)
+            ),
         )
         sources.update(
             source_id,

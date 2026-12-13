@@ -13,6 +13,11 @@ max_articles_per_category: 5
 # Articles older than this many hours are excluded from ranking.
 # Set to 0 to disable the age gate.
 max_article_age_hours: 36
+# Newest entries read from each RSS/Atom feed per run (env:
+# CONDENSEIT_MAX_ENTRIES_PER_FEED). Per feed: add `max_entries: N` to a feed; it applies
+# only when the feed is first seeded (like category/priority). Later changes: the source's
+# extra_json or the admin API.
+max_entries_per_feed: 15
 
 # Digest schedule (used by the built-in scheduler when CONDENSEIT_SCHEDULER_ENABLED=1).
 # Times are interpreted in the configured timezone (24-hour HH:MM).
