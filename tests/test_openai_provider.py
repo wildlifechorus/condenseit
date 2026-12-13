@@ -183,6 +183,47 @@ class TestOpenAISummarizerChat:
         _, kwargs = mock_client.post.call_args
         assert kwargs["json"]["model"] == "test-model"
 
+    def _post_payload(self, summarizer: OpenAISummarizer) -> dict[str, Any]:
+        fake_resp = _make_httpx_response(_chat_response("ok"))
+        with patch(_HTTPX_CLIENT) as mock_client_cls:
+            mock_client = MagicMock()
+            mock_client.__enter__ = MagicMock(return_value=mock_client)
+            mock_client.__exit__ = MagicMock(return_value=False)
+            mock_client.post.return_value = fake_resp
+            mock_client_cls.return_value = mock_client
+            summarizer._chat([{"role": "user", "content": "hi"}])
+        return mock_client.post.call_args[1]["json"]
+
+    def test_default_payload_unchanged(self) -> None:
+        payload = self._post_payload(self._make_summarizer())
+        assert payload["max_tokens"] == 1400
+        assert payload["temperature"] == 0.3
+        assert set(payload) == {"model", "messages", "temperature", "max_tokens"}
+
+    def test_custom_max_tokens_temperature_extra_body(self) -> None:
+        summarizer = OpenAISummarizer(
+            "m",
+            "http://localhost:1234/v1",
+            max_tokens=4096,
+            temperature=0.1,
+            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+        )
+        payload = self._post_payload(summarizer)
+        assert payload["max_tokens"] == 4096
+        assert payload["temperature"] == 0.1
+        assert payload["chat_template_kwargs"] == {"enable_thinking": False}
+
+    def test_extra_body_cannot_override_core_fields(self) -> None:
+        summarizer = OpenAISummarizer(
+            "real-model",
+            "http://localhost:1234/v1",
+            extra_body={"model": "evil", "messages": [], "max_tokens": 1},
+        )
+        payload = self._post_payload(summarizer)
+        assert payload["model"] == "real-model"
+        assert payload["messages"]
+        assert payload["max_tokens"] == 1400
+
     def test_empty_choices_returns_empty_string(self) -> None:
         summarizer = self._make_summarizer()
         fake_resp = _make_httpx_response({"choices": []})
@@ -398,6 +439,66 @@ class TestLoadConfigOpenAIEnvOverrides:
         assert cfg.llm.openai_base_url == ""
         assert cfg.llm.openai_api_key == ""
         assert cfg.llm.openai_model == ""
+
+
+class TestOpenAITuningConfig:
+    def test_defaults(self) -> None:
+        cfg = LlmConfig()
+        assert cfg.openai_max_tokens == 1400
+        assert cfg.openai_temperature == 0.3
+        assert cfg.openai_extra_body == {}
+
+    def test_from_yaml(self, tmp_path: Path) -> None:
+        cfg_yaml = tmp_path / "cfg.yaml"
+        cfg_yaml.write_text(
+            "llm:\n  openai_max_tokens: 3000\n  openai_temperature: 0.7\n"
+            "  openai_extra_body:\n    top_k: 20\n",
+            encoding="utf-8",
+        )
+        cfg = load_config(cfg_yaml)
+        assert cfg.llm.openai_max_tokens == 3000
+        assert cfg.llm.openai_temperature == 0.7
+        assert cfg.llm.openai_extra_body == {"top_k": 20}
+
+    def test_from_env(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        cfg_yaml = tmp_path / "cfg.yaml"
+        cfg_yaml.write_text("llm:\n  provider: openai\n", encoding="utf-8")
+        monkeypatch.setenv("OPENAI_MAX_TOKENS", "2500")
+        monkeypatch.setenv("OPENAI_TEMPERATURE", "0.0")
+        monkeypatch.setenv("OPENAI_EXTRA_BODY", '{"top_k": 5}')
+        cfg = load_config(cfg_yaml)
+        assert cfg.llm.openai_max_tokens == 2500
+        assert cfg.llm.openai_temperature == 0.0
+        assert cfg.llm.openai_extra_body == {"top_k": 5}
+
+    def test_invalid_env_ignored(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        cfg_yaml = tmp_path / "cfg.yaml"
+        cfg_yaml.write_text("llm:\n  provider: openai\n", encoding="utf-8")
+        monkeypatch.setenv("OPENAI_MAX_TOKENS", "lots")
+        monkeypatch.setenv("OPENAI_EXTRA_BODY", "[1, 2]")
+        cfg = load_config(cfg_yaml)
+        assert cfg.llm.openai_max_tokens == 1400
+        assert cfg.llm.openai_extra_body == {}
+
+    def test_factory_passes_tuning(self) -> None:
+        from condenseit.providers.factory import build_summarizer
+
+        cfg = AppConfig()
+        cfg.llm.provider = "openai"
+        cfg.llm.openai_base_url = "http://localhost:1234/v1"
+        cfg.llm.openai_model = "m"
+        cfg.llm.openai_max_tokens = 999
+        cfg.llm.openai_temperature = 0.9
+        cfg.llm.openai_extra_body = {"top_k": 1}
+        store = MagicMock()
+        store.get_setting.return_value = ""
+        with patch("condenseit.providers.factory.SecureKeyStore") as mock_ks:
+            mock_ks.return_value.get_key.return_value = ""
+            s = build_summarizer(cfg, store)
+        assert isinstance(s, OpenAISummarizer)
+        assert (s.max_tokens, s.temperature, s.extra_body) == (999, 0.9, {"top_k": 1})
 
 
 # ---------------------------------------------------------------------------
