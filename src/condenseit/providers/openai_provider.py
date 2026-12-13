@@ -40,6 +40,7 @@ class OpenAISummarizer(SummarizerProvider):
         max_tokens: int = 1400,
         temperature: float = 0.3,
         extra_body: dict[str, Any] | None = None,
+        detect_contentless: bool = False,
     ) -> None:
         self.model = model
         # Normalise: strip trailing slash so we can always append /chat/completions.
@@ -51,6 +52,7 @@ class OpenAISummarizer(SummarizerProvider):
         self.max_tokens = max_tokens
         self.temperature = temperature
         self.extra_body = dict(extra_body or {})
+        self.detect_contentless = detect_contentless
 
     @property
     def model_name(self) -> str:
@@ -123,6 +125,7 @@ class OpenAISummarizer(SummarizerProvider):
                     self.max_key_takeaways,
                     self.max_summary_paragraphs,
                     language=language,
+                    ask_content_available=self.detect_contentless,
                 ),
             },
         ]

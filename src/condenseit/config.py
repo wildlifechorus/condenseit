@@ -236,6 +236,14 @@ class AppConfig(BaseModel):
     # Number of articles to summarize concurrently. Higher = faster but more
     # likely to hit provider rate limits. Set to 1 to disable concurrency.
     summarize_workers: int = Field(default=4, ge=1, le=16)
+    # Opt-in: ask the model whether the page had article content and drop items
+    # it reports as having none (login walls, cookie notices, landing pages).
+    # Off by default; the prompt is unchanged while off.
+    drop_contentless: bool = False
+    # Optional extra case-insensitive substrings; with drop_contentless on, an
+    # item whose TL;DR contains one is dropped (for models that ignore the
+    # content_available field). Empty summaries are never dropped.
+    contentless_phrases: list[str] = Field(default_factory=list)
     # Language for digest output. ISO 639-1 code (e.g. "en", "fr", "de") or
     # "source" to auto-detect each article's language and summarize in that
     # language. Default "en" preserves the original English-only behaviour.

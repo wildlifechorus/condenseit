@@ -18,6 +18,12 @@ max_article_age_hours: 36
 # only when the feed is first seeded (like category/priority). Later changes: the source's
 # extra_json or the admin API.
 max_entries_per_feed: 15
+# Opt-in: ask the model whether the page had article content and drop items it
+# reports as having none (login walls, cookie notices, landing pages).
+# drop_contentless: false
+# Optional extra case-insensitive phrases that mark a TL;DR as contentless
+# (only used with drop_contentless), e.g. for models that ignore the field.
+# contentless_phrases: ["no article content", "please log in"]
 
 # Digest schedule (used by the built-in scheduler when CONDENSEIT_SCHEDULER_ENABLED=1).
 # Times are interpreted in the configured timezone (24-hour HH:MM).

@@ -264,6 +264,18 @@ set in `config.yaml`:
   takeaways the LLM generates per article.
 - `max_summary_paragraphs` (default `5`, range 1-10): number of paragraphs in
   the LLM-generated article summary.
+- `drop_contentless` (default `false`): when `true`, the summarization prompt
+  also asks for `content_available` (false when the page is only navigation,
+  login/cookie notices, a file/video landing page, or not an article) and items
+  reported as having none are left out of the digest. A missing or unparseable
+  value keeps the item. An empty model response is never dropped; the run logs a
+  WARNING when more than half of the summaries are empty. The prompt is
+  unchanged while the flag is off. Dropped items are not back-filled; the
+  digest is shorter by that many items. Run stats record `dropped_contentless` and
+  `empty_summaries`.
+- `contentless_phrases` (default `[]`): extra case-insensitive phrases; with
+  `drop_contentless` on, an item whose TL;DR contains one is dropped. For models
+  that ignore `content_available`.
 - `preferred_languages`: ISO 639-1 codes (e.g. `["en", "pt"]`). Leave empty to
   accept all languages. Language detection uses `langdetect`. This controls
   which articles are *collected*; it does not affect the output language.
