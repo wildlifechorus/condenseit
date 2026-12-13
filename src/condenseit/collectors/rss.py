@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from urllib.error import URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 import feedparser
@@ -39,6 +40,18 @@ def _extract_og_image(html_text: str) -> str | None:
         if group:
             return group.strip()
     return None
+
+
+def _redirected_to_site_root(requested_url: str, final_url: str) -> bool:
+    """True when a deep link redirected to the site's front page.
+
+    Some sites (e.g. Phoronix for a removed or re-slugged story) answer an
+    article URL with a 302 to ``/``. Extracting that page yields a listing of
+    unrelated headlines, so the caller falls back to the feed summary instead.
+    """
+    requested = urlsplit(requested_url)
+    final = urlsplit(final_url)
+    return requested.path.strip("/") != "" and final.path.strip("/") == ""
 
 
 @dataclass
@@ -163,6 +176,12 @@ class RSSCollector:
         try:
             page = self.client.get(url)
             page.raise_for_status()
+            if _redirected_to_site_root(url, str(page.url)):
+                logger.info(
+                    "article %s redirected to the site front page; using feed summary",
+                    url,
+                )
+                return self._feed_summary(entry), None
             image_url = _extract_og_image(page.text)
             extracted = trafilatura.extract(
                 page.text,
@@ -172,9 +191,12 @@ class RSSCollector:
                 return extracted, image_url
         except Exception as exc:
             logger.debug("article fetch failed for %s: %s", url, exc)
+        return self._feed_summary(entry), image_url
+
+    @staticmethod
+    def _feed_summary(entry: feedparser.FeedParserDict) -> str:
         summary = entry.get("summary", "")
-        content = summary if isinstance(summary, str) else str(summary)
-        return content, image_url
+        return summary if isinstance(summary, str) else str(summary)
 
     @staticmethod
     def _parse_published(entry: feedparser.FeedParserDict) -> str:
