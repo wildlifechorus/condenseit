@@ -108,6 +108,11 @@ exclude_keywords:
 #  - "sponsored"
 
 relevance:
+  # Articles whose title/lead text matches any of these keywords are guaranteed a
+  # digest slot (best-ranked first, at most max_pinned_per_digest). Same syntax
+  # as per-source keywords (case-insensitive substring, "*" wildcard).
+  # pin_keywords: ["mesa", "radv", "kernel"]
+  # max_pinned_per_digest: 3
   # Minimum ratings before preference learning activates.
   min_ratings_for_learning: 5
   # Weight of the TF-IDF cosine similarity component (term-level profile).
