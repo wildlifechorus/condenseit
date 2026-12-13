@@ -71,6 +71,39 @@ def test_spa_uses_condenseit_frontend_dist_override(
     assert "override-marker" in home.text
 
 
+def test_spa_catchall_serves_static_files_and_allows_head(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    """Static files are served for GET and HEAD; unknown paths fall back to index."""
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html>shell-marker</html>", encoding="utf-8")
+    (dist / "favicon.ico").write_bytes(b"\x00\x00\x01\x00icon")
+    monkeypatch.setenv("CONDENSEIT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("CONDENSEIT_FRONTEND_DIST", str(dist))
+    client = TestClient(create_app())
+
+    got = client.get("/favicon.ico")
+    assert got.status_code == 200
+    assert got.content.startswith(b"\x00\x00\x01\x00")
+
+    head = client.head("/favicon.ico")
+    assert head.status_code == 200
+    assert head.content == b""
+    assert int(head.headers["content-length"]) == len(got.content)
+
+    assert client.head("/some/spa/route").status_code == 200
+    assert "shell-marker" in client.get("/some/spa/route").text
+
+
+def test_shipped_favicon_is_a_valid_ico() -> None:
+    from pathlib import Path
+
+    ico = Path(__file__).resolve().parent.parent / "frontend/public/favicon.ico"
+    assert ico.read_bytes()[:4] == b"\x00\x00\x01\x00"
+
+
 def test_sources_api_updates_source_configuration(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
