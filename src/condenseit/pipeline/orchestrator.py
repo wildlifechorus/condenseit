@@ -45,6 +45,30 @@ logger = logging.getLogger(__name__)
 _APP_CSS = Path(__file__).resolve().parent.parent / "web" / "static" / "app.css"
 
 
+def is_contentless_summary(result: dict[str, Any], phrases: list[str]) -> bool:
+    """True when the model reported no article content (``content_available`` false)
+    or the TL;DR contains one of the configured ``phrases``.
+
+    Empty output never counts: that is a model/config failure, not a page
+    without content.
+    """
+    tldr = str(result.get("tldr") or "").strip()
+    summary = str(result.get("summary") or "").strip()
+    if not tldr and not summary:
+        return False
+    if result.get("content_available", True) is False:
+        return True
+    lowered = tldr.lower()
+    return any(p.strip().lower() in lowered for p in phrases if p.strip())
+
+
+def _is_empty_summary(result: dict[str, Any]) -> bool:
+    return (
+        not str(result.get("tldr") or "").strip()
+        and not str(result.get("summary") or "").strip()
+    )
+
+
 def _keyword_matches_text(keyword: str, text: str) -> bool:
     """Match a single keyword against lowercased combined text.
 
@@ -504,6 +528,9 @@ class DigestPipeline:
         video_summaries: list[dict[str, Any]] = []
         video_urls = {v.url for v in videos}
 
+        dropped_contentless = 0
+        empty_summaries = 0
+
         if not dry_run:
             workers = self.config.summarize_workers
             logger.info(
@@ -521,8 +548,26 @@ class DigestPipeline:
                     )
                 )
 
+            empty_summaries = sum(1 for r in summaries if _is_empty_summary(r))
+            if summaries and empty_summaries / len(summaries) > 0.5:
+                logger.warning(
+                    "%d of %d summaries came back empty; check the model "
+                    "(for example a thinking model hitting max_tokens)",
+                    empty_summaries,
+                    len(summaries),
+                )
+
             # Process results sequentially to keep DB writes off worker threads.
             for art, result in zip(ranked, summaries):
+                if self.config.drop_contentless and is_contentless_summary(
+                    result, self.config.contentless_phrases
+                ):
+                    logger.info(
+                        "Dropping %s: model reported no article content",
+                        art["url"],
+                    )
+                    dropped_contentless += 1
+                    continue
                 category = str(art.get("category", "General"))
                 is_video = art["url"] in video_urls
                 entry_kind = "video" if is_video else str(art.get("kind") or "article")
@@ -596,6 +641,8 @@ class DigestPipeline:
             "dry_run": dry_run,
             "cost_usd": 0.0,
             "digest_items": digest_items,
+            "dropped_contentless": dropped_contentless,
+            "empty_summaries": empty_summaries,
         }
         self._save_outputs()
         digest_id = self.store.save_digest(

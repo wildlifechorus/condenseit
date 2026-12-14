@@ -7,6 +7,7 @@ import ollama
 
 from condenseit.digest.format import build_digest_markdown
 from condenseit.providers.base import (
+    CONTENT_AVAILABLE_SCHEMA_LINE,
     ArticleSummary,
     SummarizerProvider,
     parse_summary_response,
@@ -22,6 +23,7 @@ def _build_summary_prompt(
     max_key_takeaways: int = 5,
     max_summary_paragraphs: int = 5,
     language: str = "English",
+    ask_content_available: bool = False,
 ) -> str:
     """Build the per-article summarization prompt with configurable output size.
 
@@ -43,8 +45,9 @@ def _build_summary_prompt(
         f'  "summary": "<detailed summary in {language}, {max_summary_paragraphs} {para_word}>",\n'  # noqa: E501
         f'  "topics": ["<topic-1>", "<topic-2>", "<topic-3>"],\n'
         f'  "entities": ["<person-org-product-1>", "<entity-2>"],\n'
-        f'  "novelty": <integer 1-5: how surprising or novel vs mainstream coverage>\n'
-        f"}}\n\n"
+        f'  "novelty": <integer 1-5: how surprising or novel vs mainstream coverage>'
+        + (",\n" + CONTENT_AVAILABLE_SCHEMA_LINE if ask_content_available else "\n")
+        + f"}}\n\n"
         f"Title: {title}\n"
         f"Content: {content}\n\n"
         "JSON:"
@@ -59,12 +62,14 @@ class OllamaSummarizer(SummarizerProvider):
         max_key_takeaways: int = 5,
         max_summary_paragraphs: int = 5,
         digest_language: str = "en",
+        detect_contentless: bool = False,
     ) -> None:
         self.model = model
         self.client = ollama.Client(host=host)
         self.max_key_takeaways = max_key_takeaways
         self.max_summary_paragraphs = max_summary_paragraphs
         self.digest_language = digest_language
+        self.detect_contentless = detect_contentless
 
     @property
     def model_name(self) -> str:
@@ -83,6 +88,7 @@ class OllamaSummarizer(SummarizerProvider):
             self.max_key_takeaways,
             self.max_summary_paragraphs,
             language=language,
+            ask_content_available=self.detect_contentless,
         )
         response = self.client.generate(
             model=self.model,

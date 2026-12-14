@@ -4,7 +4,7 @@ import json
 import logging
 import re
 from abc import ABC, abstractmethod
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +114,23 @@ class ArticleSummary(TypedDict):
     entities: list[str]
     novelty: int
     relevance_to_you: str
+    # False only when the model reports the page had no article content. Absent
+    # or unparseable means True (fail-open).
+    content_available: NotRequired[bool]
+
+
+# Extra schema line asked of the model only when ``drop_contentless`` is on.
+CONTENT_AVAILABLE_SCHEMA_LINE = (
+    '  "content_available": <true|false: false if the content is only navigation, '
+    "login/cookie notices, a file/video landing page, or not an article>\n"
+)
+
+
+def _parse_content_available(value: Any) -> bool:
+    """Fail-open: only an explicit false (or "false"/"no") means no content."""
+    if isinstance(value, str):
+        return value.strip().lower() not in {"false", "no"}
+    return value is not False
 
 
 _EMPTY_SUMMARY = ArticleSummary(
@@ -124,6 +141,7 @@ _EMPTY_SUMMARY = ArticleSummary(
     entities=[],
     novelty=0,
     relevance_to_you="",
+    content_available=True,
 )
 
 # Matches an optional ```json ... ``` or ``` ... ``` fence around JSON.
@@ -164,6 +182,9 @@ _PARTIAL_ARRAY_FIELD_RE = {
     for field in ("key_takeaways", "topics", "entities")
 }
 _PARTIAL_INT_FIELD_RE = re.compile(r'"novelty"\s*:\s*(\d+)')
+_PARTIAL_CONTENT_AVAILABLE_RE = re.compile(
+    r'"content_available"\s*:\s*(true|false)', re.IGNORECASE
+)
 
 
 def _strip_non_latin_tail(value: str) -> str:
@@ -224,6 +245,10 @@ def _extract_partial_fields(text: str) -> ArticleSummary | None:
         except (TypeError, ValueError):
             logger.debug("Could not parse novelty score from partial JSON")
 
+    m_avail = _PARTIAL_CONTENT_AVAILABLE_RE.search(body)
+    if m_avail:
+        result["content_available"] = m_avail.group(1).lower() == "true"
+
     # Require at least tldr to have been found; otherwise not useful.
     if not result.get("tldr"):
         return None
@@ -256,6 +281,9 @@ def _extract_partial_fields(text: str) -> ArticleSummary | None:
         novelty=result.get("novelty") or 0,
         relevance_to_you=_strip_non_latin_tail(
             str(result.get("relevance_to_you", "") or "").strip()
+        ),
+        content_available=_parse_content_available(
+            result.get("content_available", True)
         ),
     )
 
@@ -339,6 +367,9 @@ def parse_summary_response(raw: str) -> ArticleSummary:
                 relevance_to_you=_strip_non_latin_tail(
                     str(data.get("relevance_to_you", "") or "").strip()
                 ),
+                content_available=_parse_content_available(
+                    data.get("content_available", True)
+                ),
             )
         except (json.JSONDecodeError, ValueError):
             continue
@@ -371,6 +402,7 @@ def parse_summary_response(raw: str) -> ArticleSummary:
         entities=[],
         novelty=0,
         relevance_to_you="",
+        content_available=True,
     )
 
 
@@ -399,11 +431,13 @@ def build_chat_user_prompt(
     max_key_takeaways: int = 5,
     max_summary_paragraphs: int = 5,
     language: str = "English",
+    ask_content_available: bool = False,
 ) -> str:
     """Build the per-article user prompt for chat-completions providers.
 
     ``language`` is a human-readable language name such as ``"English"`` or
-    ``"French"``.
+    ``"French"``. ``ask_content_available`` adds the ``content_available``
+    schema field; the default prompt is unchanged without it.
     """
     takeaway_placeholders = ", ".join(
         f'"<takeaway {i + 1}>"' for i in range(max_key_takeaways)
@@ -419,8 +453,9 @@ def build_chat_user_prompt(
         f'  "summary": "<detailed summary in {language}, {max_summary_paragraphs} {para_word}>",\n'  # noqa: E501
         f'  "topics": ["<topic-1>", "<topic-2>", "<topic-3>"],\n'
         f'  "entities": ["<person-org-product-1>", "<entity-2>"],\n'
-        f'  "novelty": <integer 1-5: how surprising or novel vs mainstream coverage>\n'
-        f"}}\n\n"
+        f'  "novelty": <integer 1-5: how surprising or novel vs mainstream coverage>'
+        + (",\n" + CONTENT_AVAILABLE_SCHEMA_LINE if ask_content_available else "\n")
+        + f"}}\n\n"
         f"Title: {title}\n"
         f"Content: {content}"
     )
