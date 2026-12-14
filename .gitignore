@@ -53,6 +53,5 @@ logs/
 *.swo
 *~
 
-# Cursor
-.cursor/
-.cursorignore
+# Claude Code (local-only)
+.claude/

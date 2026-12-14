@@ -1,7 +1,0 @@
-!.env*
-!.cursor
-!.cursorignore
-!scripts/local/
-!seeds/local/
-!**/personal-seeds/
-!docs
