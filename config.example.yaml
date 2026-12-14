@@ -18,6 +18,10 @@ max_article_age_hours: 36
 # only when the feed is first seeded (like category/priority). Later changes: the source's
 # extra_json or the admin API.
 max_entries_per_feed: 15
+# How several digest runs on the same (UTC) day relate: "cumulative" re-ranks
+# everything collected that day each run; "incremental" skips items already
+# published in an earlier digest of the day.
+same_day_runs: cumulative
 
 # Digest schedule (used by the built-in scheduler when CONDENSEIT_SCHEDULER_ENABLED=1).
 # Times are interpreted in the configured timezone (24-hour HH:MM).

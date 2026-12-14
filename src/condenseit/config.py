@@ -225,6 +225,10 @@ class AppConfig(BaseModel):
     # Default number of newest entries read from each RSS/Atom feed per run.
     # Override per feed with ``feeds[].max_entries``.
     max_entries_per_feed: int = Field(default=15, ge=1, le=500)
+    # "cumulative": each run on a day re-ranks everything collected that day
+    # (default). "incremental": a run skips items already published in an
+    # earlier digest of the same UTC day.
+    same_day_runs: Literal["cumulative", "incremental"] = "cumulative"
     # ISO 639-1 language codes; empty list means accept all languages.
     preferred_languages: list[str] = Field(default_factory=list)
     # Case-insensitive substrings; articles whose title or description contains

@@ -334,6 +334,23 @@ class DigestPipeline:
         todays_articles = self.store.articles_collected_since(today_midnight)
 
         if todays_articles:
+            # A later run on the same day must not repeat items an earlier
+            # digest of the day already published.
+            published_today = (
+                self.store.digest_item_urls_since(today_midnight)
+                if self.config.same_day_runs == "incremental"
+                else set()
+            )
+            if published_today:
+                before = len(todays_articles)
+                todays_articles = [
+                    a for a in todays_articles if a.get("url") not in published_today
+                ]
+                logger.info(
+                    "Same-day repeat filter: skipped %d item(s) already in an "
+                    "earlier digest today",
+                    before - len(todays_articles),
+                )
             articles = todays_articles
             logger.info(
                 "Same-day accumulation: %d articles collected today"
@@ -465,6 +482,23 @@ class DigestPipeline:
             len(changes),
             len(ranked),
         )
+
+        if self.config.same_day_runs == "incremental" and not (
+            ranked or videos or changes
+        ):
+            logger.info("Nothing new since last digest; not saving an empty digest")
+            self.stats = {
+                "articles_count": 0,
+                "videos_count": 0,
+                "changes_count": 0,
+                "processing_time": f"{time.time() - start:.0f}s",
+                "model": self.summarizer.model_name,
+                "cost_usd": 0.0,
+                "dry_run": dry_run,
+                "digest_items": [],
+                "skipped": "nothing new since last digest",
+            }
+            return self.stats
 
         categorized: dict[str, list[dict[str, Any]]] = {}
         video_summaries: list[dict[str, Any]] = []

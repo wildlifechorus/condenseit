@@ -364,6 +364,26 @@ class ContentStore:
         self.db["digests"].insert(row)
         return int(self.db.execute("SELECT last_insert_rowid()").fetchone()[0])
 
+    def digest_item_urls_since(self, cutoff: datetime) -> set[str]:
+        """URLs of items in non-dry-run digests created at or after ``cutoff``."""
+        urls: set[str] = set()
+        rows = self.db.query(
+            "SELECT stats_json FROM digests WHERE created_at >= ?",
+            [cutoff.isoformat()],
+        )
+        for row in rows:
+            try:
+                stats = json.loads(row["stats_json"] or "{}")
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(stats, dict) or stats.get("dry_run"):
+                continue
+            for item in stats.get("digest_items") or []:
+                url = item.get("url") if isinstance(item, dict) else None
+                if url:
+                    urls.add(str(url))
+        return urls
+
     def update_digest_stats(self, digest_id: int, stats_json: str) -> None:
         self.db.execute(
             "UPDATE digests SET stats_json = ? WHERE id = ?",

@@ -258,6 +258,11 @@ set in `config.yaml`:
   or API keeps its `max_entries` unless the request sends a new value (`0`
   clears it). Out-of-range stored values are clamped to 1-500 with a warning;
   an invalid env value is ignored with a warning.
+- `same_day_runs` (default `cumulative`; `incremental`): with `cumulative`, every
+  run re-ranks all articles collected since UTC midnight. With `incremental`, a
+  run skips items already listed in an earlier non-dry-run digest of the same UTC
+  day, and when nothing new remains it saves no digest and logs
+  "nothing new since last digest".
 - `balance_digest_categories` (default `true`): reserve a slot per category before
   filling remaining slots by rank.
 - `max_key_takeaways` (default `5`, range 1-10): number of bullet-point
