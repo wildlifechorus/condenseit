@@ -73,3 +73,55 @@ def test_collect_feed_falls_back_to_urllib_on_403(
     assert articles[0].title == "Recovered article"
     assert articles[0].url == article_url
     assert articles[0].category == "Test"
+
+
+def _collector_with_page(page: httpx.Response) -> RSSCollector:
+    class FakeClient:
+        def get(self, url: str) -> httpx.Response:
+            return page
+
+    collector = RSSCollector([])
+    collector.client = FakeClient()  # type: ignore[assignment]
+    return collector
+
+
+def test_deep_link_redirected_to_front_page_uses_feed_summary() -> None:
+    """Phoronix answers a removed story URL with a 302 to the front page."""
+    requested = "https://news.example/news/Some-Story"
+    front = httpx.Request("GET", "https://news.example/")
+    html = "<html><body><article><p>" + "Unrelated headline. " * 200 + "</p></article>"
+    page = httpx.Response(200, request=front, text=html + "</body></html>")
+    collector = _collector_with_page(page)
+
+    content, image = collector._extract_content(
+        requested,
+        {"summary": "Feed teaser text"},  # type: ignore[arg-type]
+    )
+
+    assert content == "Feed teaser text"
+    assert image is None
+
+
+def test_same_path_page_is_still_extracted(monkeypatch) -> None:
+    requested = "https://news.example/news/Some-Story"
+    request = httpx.Request("GET", requested)
+    page = httpx.Response(200, request=request, text="<html>page</html>")
+    collector = _collector_with_page(page)
+    monkeypatch.setattr(
+        "condenseit.collectors.rss.trafilatura.extract",
+        lambda text, include_comments=False: "Extracted article body",
+    )
+
+    content, _ = collector._extract_content(requested, {"summary": "teaser"})  # type: ignore[arg-type]
+
+    assert content == "Extracted article body"
+
+
+def test_redirect_to_site_root_detection() -> None:
+    from condenseit.collectors.rss import _redirected_to_site_root
+
+    assert _redirected_to_site_root("https://a.example/news/x", "https://a.example/")
+    assert not _redirected_to_site_root("https://a.example/", "https://a.example/")
+    assert not _redirected_to_site_root(
+        "https://a.example/news/x", "https://a.example/news/y"
+    )
