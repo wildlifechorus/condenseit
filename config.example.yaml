@@ -24,6 +24,10 @@ max_entries_per_feed: 15
 # Optional extra case-insensitive phrases that mark a TL;DR as contentless
 # (only used with drop_contentless), e.g. for models that ignore the field.
 # contentless_phrases: ["no article content", "please log in"]
+# How several digest runs on the same (UTC) day relate: "cumulative" re-ranks
+# everything collected that day each run; "incremental" skips items already
+# published in an earlier digest of the day.
+same_day_runs: cumulative
 
 # Digest schedule (used by the built-in scheduler when CONDENSEIT_SCHEDULER_ENABLED=1).
 # Times are interpreted in the configured timezone (24-hour HH:MM).
@@ -114,6 +118,11 @@ exclude_keywords:
 #  - "sponsored"
 
 relevance:
+  # Articles whose title/lead text matches any of these keywords are guaranteed a
+  # digest slot (best-ranked first, at most max_pinned_per_digest). Same syntax
+  # as per-source keywords (case-insensitive substring, "*" wildcard).
+  # pin_keywords: ["mesa", "radv", "kernel"]
+  # max_pinned_per_digest: 3
   # Minimum ratings before preference learning activates.
   min_ratings_for_learning: 5
   # Weight of the TF-IDF cosine similarity component (term-level profile).

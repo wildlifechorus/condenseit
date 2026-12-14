@@ -53,3 +53,23 @@ def test_deduplicate_new_article(tmp_path: Path) -> None:
     assert row["collected_at"] == "2026-01-01T00:00:00+00:00"
     assert row["title"] == "Test renamed"
     assert row["content_hash"] == expected_hash
+
+
+def test_digest_item_urls_since_skips_dry_runs_and_old_digests(tmp_path: Path) -> None:
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    store = ContentStore(db_path=tmp_path / "test.db")
+    items = lambda *urls: {"digest_items": [{"url": u} for u in urls]}  # noqa: E731
+    store.save_digest("m", "h", json.dumps({**items("https://a/1", "https://a/2")}))
+    store.save_digest("m", "h", json.dumps({**items("https://a/dry"), "dry_run": True}))
+    store.save_digest("m", "h", "not json")
+    old = store.save_digest("m", "h", json.dumps(items("https://a/old")))
+    store.db.execute(
+        "UPDATE digests SET created_at = ? WHERE id = ?",
+        [(datetime.now(UTC) - timedelta(days=2)).isoformat(), old],
+    )
+
+    midnight = datetime.now(UTC) - timedelta(hours=1)
+    assert store.digest_item_urls_since(midnight) == {"https://a/1", "https://a/2"}
+    store.close()

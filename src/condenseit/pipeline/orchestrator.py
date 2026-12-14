@@ -126,6 +126,31 @@ def _apply_source_rules(
     return out
 
 
+def _split_pinned_articles(
+    ranked: list[dict[str, Any]],
+    pin_keywords: list[str],
+    max_pinned: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split ``ranked`` into ``(pinned, rest)``.
+
+    Pinned articles match ``pin_keywords``; the best-ranked ``max_pinned`` of
+    them are kept (rank order preserved). Matching articles beyond the cap stay
+    in ``rest`` and compete normally.
+    """
+    keywords = [k for k in pin_keywords if k.strip()]
+    if not keywords or max_pinned <= 0:
+        return [], ranked
+    pinned: list[dict[str, Any]] = []
+    rest: list[dict[str, Any]] = []
+    for art in ranked:
+        if len(pinned) < max_pinned and _article_matches_keywords(art, keywords):
+            art["pinned"] = True
+            pinned.append(art)
+        else:
+            rest.append(art)
+    return pinned, rest
+
+
 class DigestPipeline:
     def __init__(self, config_path: str | None = None) -> None:
         self.config: AppConfig = load_config(config_path)
@@ -333,6 +358,23 @@ class DigestPipeline:
         todays_articles = self.store.articles_collected_since(today_midnight)
 
         if todays_articles:
+            # A later run on the same day must not repeat items an earlier
+            # digest of the day already published.
+            published_today = (
+                self.store.digest_item_urls_since(today_midnight)
+                if self.config.same_day_runs == "incremental"
+                else set()
+            )
+            if published_today:
+                before = len(todays_articles)
+                todays_articles = [
+                    a for a in todays_articles if a.get("url") not in published_today
+                ]
+                logger.info(
+                    "Same-day repeat filter: skipped %d item(s) already in an "
+                    "earlier digest today",
+                    before - len(todays_articles),
+                )
             articles = todays_articles
             logger.info(
                 "Same-day accumulation: %d articles collected today"
@@ -422,6 +464,14 @@ class DigestPipeline:
                 logger.info("LLM reranker applied (model=%s)", _rerank_model)
 
         max_n = self.config.max_articles_per_digest
+        pinned, ranked = _split_pinned_articles(
+            ranked,
+            self.config.relevance.pin_keywords,
+            min(self.config.relevance.max_pinned_per_digest, max_n),
+        )
+        if pinned:
+            logger.info("Pinned %d article(s) by pin_keywords", len(pinned))
+        max_n -= len(pinned)
         if self.config.balance_digest_categories:
             rel = self.config.relevance
             # Learned per-category preference (explicit + implicit) so the
@@ -447,6 +497,7 @@ class DigestPipeline:
             )
         else:
             ranked = ranked[:max_n]
+        ranked = pinned + ranked
 
         logger.info(
             "%d articles, %d videos, %d changes, summarizing %d",
@@ -455,6 +506,23 @@ class DigestPipeline:
             len(changes),
             len(ranked),
         )
+
+        if self.config.same_day_runs == "incremental" and not (
+            ranked or videos or changes
+        ):
+            logger.info("Nothing new since last digest; not saving an empty digest")
+            self.stats = {
+                "articles_count": 0,
+                "videos_count": 0,
+                "changes_count": 0,
+                "processing_time": f"{time.time() - start:.0f}s",
+                "model": self.summarizer.model_name,
+                "cost_usd": 0.0,
+                "dry_run": dry_run,
+                "digest_items": [],
+                "skipped": "nothing new since last digest",
+            }
+            return self.stats
 
         categorized: dict[str, list[dict[str, Any]]] = {}
         video_summaries: list[dict[str, Any]] = []

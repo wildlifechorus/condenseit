@@ -120,6 +120,12 @@ class RelevanceConfig(BaseModel):
     # Free-text reader profile narrative from onboarding. Injected into the LLM
     # reranker prompt so the model understands who it is ranking for.
     profile_summary: str = ""
+    # Articles whose title or lead text matches any of these keywords (same
+    # syntax as per-source keywords: case-insensitive substring, ``*`` wildcard)
+    # are guaranteed a digest slot, best-ranked first, up to
+    # ``max_pinned_per_digest``. Empty list disables pinning.
+    pin_keywords: list[str] = Field(default_factory=list)
+    max_pinned_per_digest: int = Field(default=3, ge=0, le=50)
     min_ratings_for_learning: int = 5
     tfidf_preference_weight: float = 0.35
     category_preference_weight: float = 0.6
@@ -219,6 +225,10 @@ class AppConfig(BaseModel):
     # Default number of newest entries read from each RSS/Atom feed per run.
     # Override per feed with ``feeds[].max_entries``.
     max_entries_per_feed: int = Field(default=15, ge=1, le=500)
+    # "cumulative": each run on a day re-ranks everything collected that day
+    # (default). "incremental": a run skips items already published in an
+    # earlier digest of the same UTC day.
+    same_day_runs: Literal["cumulative", "incremental"] = "cumulative"
     # ISO 639-1 language codes; empty list means accept all languages.
     preferred_languages: list[str] = Field(default_factory=list)
     # Case-insensitive substrings; articles whose title or description contains
