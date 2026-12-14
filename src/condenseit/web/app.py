@@ -1034,7 +1034,12 @@ def create_app(config_path: str | None = None) -> FastAPI:
                 name="spa-assets",
             )
 
-        @app.get("/{full_path:path}", response_model=None, include_in_schema=False)
+        @app.api_route(
+            "/{full_path:path}",
+            methods=["GET", "HEAD"],
+            response_model=None,
+            include_in_schema=False,
+        )
         async def spa_catchall(full_path: str) -> Response:
             candidate = spa_dist / full_path
             if candidate.is_file():
