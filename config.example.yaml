@@ -208,6 +208,11 @@ llm:
   # model from OPENAI_MODEL (falls back to top-level "model" if not set).
   # openai_base_url: "${OPENAI_API_BASE_URL:-http://localhost:11434/v1}"
   # openai_model: "gemma4-e4b-q4_m"
+  # Optional request tuning (defaults shown). Env: OPENAI_MAX_TOKENS,
+  # OPENAI_TEMPERATURE, OPENAI_EXTRA_BODY (JSON object).
+  # openai_max_tokens: 1400
+  # openai_temperature: 0.3
+  # openai_extra_body: {}   # e.g. {chat_template_kwargs: {enable_thinking: false}}
 
 # VPS deployment (used by scripts/deploy.sh)
 # Leave host empty until you have a real SSH target.

@@ -37,6 +37,9 @@ class OpenAISummarizer(SummarizerProvider):
         max_key_takeaways: int = 5,
         max_summary_paragraphs: int = 5,
         digest_language: str = "en",
+        max_tokens: int = 1400,
+        temperature: float = 0.3,
+        extra_body: dict[str, Any] | None = None,
     ) -> None:
         self.model = model
         # Normalise: strip trailing slash so we can always append /chat/completions.
@@ -45,6 +48,9 @@ class OpenAISummarizer(SummarizerProvider):
         self.max_key_takeaways = max_key_takeaways
         self.max_summary_paragraphs = max_summary_paragraphs
         self.digest_language = digest_language
+        self.max_tokens = max_tokens
+        self.temperature = temperature
+        self.extra_body = dict(extra_body or {})
 
     @property
     def model_name(self) -> str:
@@ -54,14 +60,15 @@ class OpenAISummarizer(SummarizerProvider):
     def _chat(
         self,
         messages: list[dict[str, str]],
-        max_tokens: int = 1400,
+        max_tokens: int | None = None,
     ) -> str:
         url = f"{self.base_url}/chat/completions"
         payload: dict[str, Any] = {
+            **self.extra_body,
             "model": self.model,
             "messages": messages,
-            "temperature": 0.3,
-            "max_tokens": max_tokens,
+            "temperature": self.temperature,
+            "max_tokens": max_tokens or self.max_tokens,
         }
         headers: dict[str, str] = {}
         if self.api_key:

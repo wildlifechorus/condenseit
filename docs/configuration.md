@@ -222,6 +222,9 @@ others.
 |---------|---------|-------------|
 | `llm.openai_base_url` | `OPENAI_API_BASE_URL` | Full base URL, e.g. `http://localhost:11434/v1` or `https://api.openai.com/v1` |
 | `llm.openai_model` | `OPENAI_MODEL` | Model name as the server expects it. Falls back to the top-level `model` field if not set. |
+| `llm.openai_max_tokens` | `OPENAI_MAX_TOKENS` | Completion token limit per request (default `1400`). Raise it for reasoning models. |
+| `llm.openai_temperature` | `OPENAI_TEMPERATURE` | Sampling temperature, 0-2 (default `0.3`). |
+| `llm.openai_extra_body` | `OPENAI_EXTRA_BODY` (JSON object) | Extra top-level request fields, e.g. `{"chat_template_kwargs": {"enable_thinking": false}}`. Cannot override model, messages, temperature or max_tokens. |
 | `llm.openai_api_key` | `OPENAI_API_KEY` | API key. Can be any non-empty string for local servers that don't authenticate. |
 
 Example minimal config for a local vLLM or LM Studio server:
