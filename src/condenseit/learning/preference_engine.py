@@ -458,14 +458,13 @@ class PreferenceEngine:
             # 1b. Negative keyword penalty for explicitly disliked topics.
             # Multi-word phrases match when every word appears (cheap, order-
             # independent), so "celebrity news" penalises an article only when
-            # both words are present; single words use a plain substring match.
+            # both words are present. Words match at a word start, so "election"
+            # also catches "elections" but not "selection", and "sports" does not
+            # fire on "esports".
             for kw in negative:
                 if not kw:
                     continue
-                if " " in kw:
-                    if all(part in text_lower for part in kw.split()):
-                        breakdown["keyword_negative"] -= 2.0
-                elif kw in text_lower:
+                if all(_has_word_start(text_lower, part) for part in kw.split()):
                     breakdown["keyword_negative"] -= 2.0
 
             # 2. Synonym expansion: expand article tokens to include synonyms
@@ -1054,6 +1053,17 @@ def _time_decay(rated_at: str, now: datetime, lam: float) -> float:
         return math.exp(-lam * days)
     except (ValueError, OverflowError):
         return 1.0
+
+
+def _has_word_start(text_lower: str, word: str) -> bool:
+    """Return True if ``word`` occurs in ``text_lower`` at the start of a word.
+
+    A plain ``in`` test fires inside longer words ("selection" contains
+    "election"); requiring a non-word character (or the text start) before the
+    match keeps suffixes such as "elections" working. ``\\w`` is Unicode-aware,
+    so accented letters count as word characters too.
+    """
+    return re.search(r"(?<!\w)" + re.escape(word), text_lower) is not None
 
 
 def _tokenize(text: str) -> list[str]:
