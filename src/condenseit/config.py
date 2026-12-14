@@ -120,6 +120,12 @@ class RelevanceConfig(BaseModel):
     # Free-text reader profile narrative from onboarding. Injected into the LLM
     # reranker prompt so the model understands who it is ranking for.
     profile_summary: str = ""
+    # Articles whose title or lead text matches any of these keywords (same
+    # syntax as per-source keywords: case-insensitive substring, ``*`` wildcard)
+    # are guaranteed a digest slot, best-ranked first, up to
+    # ``max_pinned_per_digest``. Empty list disables pinning.
+    pin_keywords: list[str] = Field(default_factory=list)
+    max_pinned_per_digest: int = Field(default=3, ge=0, le=50)
     min_ratings_for_learning: int = 5
     tfidf_preference_weight: float = 0.35
     category_preference_weight: float = 0.6

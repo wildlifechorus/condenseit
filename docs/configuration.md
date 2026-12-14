@@ -320,6 +320,8 @@ to `0` to disable a specific signal entirely.
 
 | Setting | Default | Description |
 |---------|---------|-------------|
+| `relevance.pin_keywords` | `[]` | Articles matching these keywords (title or lead text; case-insensitive substring, `*` wildcard) are guaranteed a digest slot |
+| `relevance.max_pinned_per_digest` | `3` | Cap on pinned articles per digest (best-ranked first); pinned articles bypass category caps |
 | `relevance.min_ratings_for_learning` | `5` | Ratings needed before the engine activates |
 | `relevance.tfidf_preference_weight` | `0.35` | TF-IDF cosine similarity weight |
 | `relevance.category_preference_weight` | `0.6` | Per-category mean-rating weight |
