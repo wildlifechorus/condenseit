@@ -118,9 +118,14 @@ def _content(span, field, value):
 
 def model_call(function):
     @wraps(function)
-    def wrapper(self, messages, max_tokens=1400):
+    def wrapper(self, messages, max_tokens=None):
+        # Forward max_tokens only when given so the wrapped method keeps its own
+        # default (the OpenAI provider's default comes from configuration).
+        extra = () if max_tokens is None else (max_tokens,)
         if get_runtime() is None:
-            return function(self, messages, max_tokens)
+            return function(self, messages, *extra)
+        if max_tokens is None:
+            max_tokens = getattr(self, "max_tokens", 1400)
         with _span(
             "chat " + self.model,
             "generation",
@@ -133,7 +138,7 @@ def model_call(function):
             },
         ) as span:
             _content(span, "input", messages)
-            return function(self, messages, max_tokens)
+            return function(self, messages, *extra)
 
     return wrapper
 

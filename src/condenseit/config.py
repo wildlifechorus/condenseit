@@ -1,5 +1,6 @@
 """Load and validate configuration from YAML and environment."""
 
+import json
 import logging
 import os
 import re
@@ -185,6 +186,14 @@ class LlmConfig(BaseModel):
     openai_base_url: str = ""
     openai_api_key: str = ""
     openai_model: str = ""
+    # Sampling/response controls for the OpenAI-compatible provider. Defaults
+    # preserve the previously hard-coded values.
+    openai_max_tokens: int = Field(default=1400, ge=1)
+    openai_temperature: float = Field(default=0.3, ge=0.0, le=2.0)
+    # Extra top-level JSON fields merged into every chat-completions request
+    # (e.g. ``{"chat_template_kwargs": {"enable_thinking": false}}``). The
+    # model, messages, temperature and max_tokens fields cannot be overridden.
+    openai_extra_body: dict[str, Any] = Field(default_factory=dict)
 
 
 class VpsConfig(BaseModel):
@@ -285,6 +294,30 @@ def get_config_path(explicit: str | None = None) -> Path:
     return Path("config.yaml")
 
 
+def _json_object(raw: str) -> dict[str, Any]:
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("expected a JSON object")
+    return value
+
+
+def _apply_openai_tuning_env(expanded: dict[str, Any]) -> None:
+    """Apply OPENAI_MAX_TOKENS / OPENAI_TEMPERATURE / OPENAI_EXTRA_BODY (JSON)."""
+    llm = expanded.setdefault("llm", {})
+    for var, key, cast in (
+        ("OPENAI_MAX_TOKENS", "openai_max_tokens", int),
+        ("OPENAI_TEMPERATURE", "openai_temperature", float),
+        ("OPENAI_EXTRA_BODY", "openai_extra_body", _json_object),
+    ):
+        raw = os.environ.get(var, "").strip()
+        if not raw:
+            continue
+        try:
+            llm[key] = cast(raw)
+        except ValueError:  # json.JSONDecodeError is a ValueError
+            logger.warning("Ignoring invalid %s", var)
+
+
 def load_config(path: str | Path | None = None) -> AppConfig:
     config_path = get_config_path(str(path) if path else None)
     try:
@@ -329,6 +362,8 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         expanded.setdefault("llm", {})["openai_api_key"] = os.environ["OPENAI_API_KEY"]
     if os.environ.get("OPENAI_MODEL"):
         expanded.setdefault("llm", {})["openai_model"] = os.environ["OPENAI_MODEL"]
+
+    _apply_openai_tuning_env(expanded)
 
     cap = os.environ.get("CONDENSEIT_MAX_ARTICLES_PER_DIGEST", "").strip()
     if cap:
