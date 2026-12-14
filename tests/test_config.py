@@ -59,3 +59,28 @@ def test_email_section_in_yaml_is_silently_ignored(
     )
     cfg = load_config(cfg_yaml)
     assert cfg.model == "llama3.2:3b"
+
+
+def test_max_entries_per_feed_default_and_env(monkeypatch, tmp_path, caplog) -> None:
+    cfg_yaml = tmp_path / "cfg.yaml"
+    cfg_yaml.write_text("feeds:\n  - url: https://x.example/f\n", encoding="utf-8")
+    monkeypatch.delenv("CONDENSEIT_MAX_ENTRIES_PER_FEED", raising=False)
+    cfg = load_config(cfg_yaml)
+    assert cfg.max_entries_per_feed == 15
+    assert cfg.feeds[0].max_entries is None
+
+    monkeypatch.setenv("CONDENSEIT_MAX_ENTRIES_PER_FEED", "40")
+    assert load_config(cfg_yaml).max_entries_per_feed == 40
+
+    monkeypatch.setenv("CONDENSEIT_MAX_ENTRIES_PER_FEED", "many")
+    assert load_config(cfg_yaml).max_entries_per_feed == 15
+    assert any(r.levelname == "WARNING" for r in caplog.records)
+
+
+def test_feed_max_entries_from_yaml(tmp_path) -> None:
+    cfg_yaml = tmp_path / "cfg.yaml"
+    cfg_yaml.write_text(
+        "feeds:\n  - url: https://x.example/f\n    max_entries: 60\n",
+        encoding="utf-8",
+    )
+    assert load_config(cfg_yaml).feeds[0].max_entries == 60

@@ -1,6 +1,7 @@
 """Source registry (RSS, YouTube, website, and extended types) in SQLite."""
 
 import json
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
@@ -17,6 +18,23 @@ from condenseit.config import (
     YouTubeChannelConfig,
 )
 from condenseit.store.database import ContentStore
+
+logger = logging.getLogger(__name__)
+
+
+def _clamped_max_entries(value: Any, url: str) -> int | None:
+    """Return a valid per-feed entry cap (1-500) or None, warning if clamped."""
+    if not value:
+        return None
+    try:
+        cap = int(value)
+    except (TypeError, ValueError):
+        logger.warning("Ignoring invalid max_entries=%r for %s", value, url)
+        return None
+    clamped = min(max(cap, 1), 500)
+    if clamped != cap:
+        logger.warning("max_entries=%d for %s clamped to %d", cap, url, clamped)
+    return clamped
 
 
 class SourceRegistry:
@@ -98,7 +116,14 @@ class SourceRegistry:
             existing_urls.add(url)
 
         for feed in config.feeds:
-            _add_if_new("rss", feed.url, feed.category, feed.priority, feed.url)
+            _add_if_new(
+                "rss",
+                feed.url,
+                feed.category,
+                feed.priority,
+                feed.url,
+                extra={"max_entries": feed.max_entries} if feed.max_entries else None,
+            )
         for ch in config.youtube_channels:
             rss = youtube_channel_feed_url(ch.channel_id)
             _add_if_new(
@@ -189,6 +214,14 @@ class SourceRegistry:
             },
         )
 
+    def stored_max_entries(self, source_id: int) -> int | None:
+        """Return the per-feed ``max_entries`` saved for a source, if any."""
+        row = next((r for r in self.list_all() if r["id"] == source_id), None)
+        if row is None:
+            return None
+        extra = json.loads(row.get("extra_json") or "{}")
+        return extra.get("max_entries") or None
+
     def feeds_for_config(self) -> list[FeedConfig]:
         out: list[FeedConfig] = []
         for r in self.list_enabled():
@@ -202,6 +235,9 @@ class SourceRegistry:
                         hide_keywords=extra.get("hide_keywords") or [],
                         highlight_keywords=extra.get("highlight_keywords") or [],
                         require_keywords=extra.get("require_keywords") or [],
+                        max_entries=_clamped_max_entries(
+                            extra.get("max_entries"), r["url"]
+                        ),
                     )
                 )
             elif r["type"] == "reddit":

@@ -346,3 +346,48 @@ def test_digest_config_api_persists_age_cutoff(
         json={"max_article_age_hours": -1},
     )
     assert invalid.status_code == 422
+
+
+def test_sources_api_update_keeps_max_entries(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    """Editing a feed keeps max_entries unless a new value (or 0) is sent."""
+    monkeypatch.setenv("CONDENSEIT_DATA_DIR", str(tmp_path / "data"))
+    client = TestClient(create_app())
+    client.post(
+        "/api/sources",
+        headers=_AUTH,
+        json={
+            "source_type": "rss",
+            "name": "Busy Feed",
+            "url": "https://example.com/busy.xml",
+            "max_entries": 40,
+        },
+    )
+    rows = client.get("/api/sources", headers=_AUTH).json()
+    source_id = next(s["id"] for s in rows if s["name"] == "Busy Feed")
+
+    def _extra() -> dict:
+        rows = client.get("/api/sources", headers=_AUTH).json()
+        return json.loads(next(s for s in rows if s["id"] == source_id)["extra_json"])
+
+    base = {
+        "source_type": "rss",
+        "name": "Busy Feed",
+        "url": "https://example.com/busy.xml",
+    }
+    assert _extra()["max_entries"] == 40
+
+    client.put(f"/api/sources/{source_id}", headers=_AUTH, json=base)
+    assert _extra()["max_entries"] == 40
+
+    client.put(
+        f"/api/sources/{source_id}", headers=_AUTH, json={**base, "max_entries": 9999}
+    )
+    assert _extra()["max_entries"] == 500
+
+    client.put(
+        f"/api/sources/{source_id}", headers=_AUTH, json={**base, "max_entries": 0}
+    )
+    assert "max_entries" not in _extra()

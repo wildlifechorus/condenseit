@@ -17,6 +17,9 @@ class FeedConfig(BaseModel):
     url: str
     category: str = "General"
     priority: int = 2
+    # Newest entries read from this feed per run; None = use the global
+    # ``max_entries_per_feed``.
+    max_entries: int | None = Field(default=None, ge=1, le=500)
     hide_keywords: list[str] = Field(default_factory=list)
     highlight_keywords: list[str] = Field(default_factory=list)
     require_keywords: list[str] = Field(default_factory=list)
@@ -213,6 +216,9 @@ class AppConfig(BaseModel):
     balance_digest_categories: bool = True
     max_articles_per_category: int = Field(default=5, ge=1, le=50)
     max_article_age_hours: int = Field(default=36, ge=0)
+    # Default number of newest entries read from each RSS/Atom feed per run.
+    # Override per feed with ``feeds[].max_entries``.
+    max_entries_per_feed: int = Field(default=15, ge=1, le=500)
     # ISO 639-1 language codes; empty list means accept all languages.
     preferred_languages: list[str] = Field(default_factory=list)
     # Case-insensitive substrings; articles whose title or description contains
@@ -373,6 +379,16 @@ def load_config(path: str | Path | None = None) -> AppConfig:
             logger.debug(
                 "Ignoring invalid CONDENSEIT_MAX_ARTICLES_PER_DIGEST=%r",
                 cap,
+            )
+
+    entries_cap = os.environ.get("CONDENSEIT_MAX_ENTRIES_PER_FEED", "").strip()
+    if entries_cap:
+        try:
+            expanded["max_entries_per_feed"] = int(entries_cap)
+        except ValueError:
+            logger.warning(
+                "Ignoring invalid CONDENSEIT_MAX_ENTRIES_PER_FEED=%r",
+                entries_cap,
             )
 
     vps_host = os.environ.get("DIGEST_PWA_SSH_HOST", "").strip()

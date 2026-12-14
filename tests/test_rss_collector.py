@@ -75,6 +75,44 @@ def test_collect_feed_falls_back_to_urllib_on_403(
     assert articles[0].category == "Test"
 
 
+def _many_entries_feed(count: int) -> str:
+    items = "".join(
+        f"<item><title>T{i}</title><link>https://x.example/{i}</link>"
+        f"<description>d{i}</description></item>"
+        for i in range(count)
+    )
+    return (
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>F</title>'
+        f"{items}</channel></rss>"
+    )
+
+
+def _collect_with_cap(monkeypatch, feed: FeedConfig, **kwargs: int) -> int:
+    collector = RSSCollector([feed], **kwargs)
+    monkeypatch.setattr(
+        RSSCollector, "_fetch_feed_text", lambda self, url: _many_entries_feed(40)
+    )
+    monkeypatch.setattr(
+        RSSCollector, "_extract_content", lambda self, url, entry: ("body", None)
+    )
+    return len(collector._collect_feed(feed))
+
+
+def test_entry_cap_defaults_to_15(monkeypatch) -> None:
+    feed = FeedConfig(url="https://x.example/feed")
+    assert _collect_with_cap(monkeypatch, feed) == 15
+
+
+def test_entry_cap_from_collector_argument(monkeypatch) -> None:
+    feed = FeedConfig(url="https://x.example/feed")
+    assert _collect_with_cap(monkeypatch, feed, max_entries_per_feed=30) == 30
+
+
+def test_per_feed_entry_cap_overrides_global(monkeypatch) -> None:
+    feed = FeedConfig(url="https://x.example/feed", max_entries=7)
+    assert _collect_with_cap(monkeypatch, feed, max_entries_per_feed=30) == 7
+
+
 def _collector_with_page(page: httpx.Response) -> RSSCollector:
     class FakeClient:
         def get(self, url: str) -> httpx.Response:
