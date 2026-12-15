@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -391,3 +392,32 @@ def test_sources_api_update_keeps_max_entries(
         f"/api/sources/{source_id}", headers=_AUTH, json={**base, "max_entries": 0}
     )
     assert "max_entries" not in _extra()
+
+
+def test_read_later_urls_endpoint_lists_active_urls(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """GET /api/read-later/urls returns only URLs still in the queue."""
+    monkeypatch.setenv("CONDENSEIT_DATA_DIR", str(tmp_path / "data"))
+    client = TestClient(create_app())
+
+    empty = client.get("/api/read-later/urls", headers=_AUTH)
+    assert empty.status_code == 200
+    assert empty.json() == {"urls": []}
+
+    for url in ("https://a/1", "https://a/2"):
+        saved = client.post(
+            "/api/read-later",
+            headers=_AUTH,
+            json={"url": url, "title": url},
+        )
+        assert saved.status_code == 200
+    removed = client.request(
+        "DELETE", "/api/read-later", headers=_AUTH, json={"url": "https://a/2"}
+    )
+    assert removed.status_code == 200
+
+    resp = client.get("/api/read-later/urls", headers=_AUTH)
+    assert resp.status_code == 200
+    assert resp.json() == {"urls": ["https://a/1"]}

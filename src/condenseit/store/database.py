@@ -598,9 +598,9 @@ class ContentStore:
             return set()
         return {
             str(row["url"])
-            for row in self.db.execute(
+            for row in self.db.query(
                 "SELECT url FROM read_later WHERE removed_at IS NULL"
-            ).fetchall()
+            )
         }
 
     def list_read_later(self) -> list[dict[str, Any]]:

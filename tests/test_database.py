@@ -73,3 +73,15 @@ def test_digest_item_urls_since_skips_dry_runs_and_old_digests(tmp_path: Path) -
     midnight = datetime.now(UTC) - timedelta(hours=1)
     assert store.digest_item_urls_since(midnight) == {"https://a/1", "https://a/2"}
     store.close()
+
+
+def test_get_read_later_urls_returns_active_urls_only(tmp_path: Path) -> None:
+    store = ContentStore(db_path=tmp_path / "test.db")
+    assert store.get_read_later_urls() == set()
+
+    store.save_read_later({"url": "https://a/1", "title": "One"})
+    store.save_read_later({"url": "https://a/2", "title": "Two"})
+    store.remove_read_later("https://a/2")
+
+    # Soft-deleted rows stay in the table but are not part of the active queue.
+    assert store.get_read_later_urls() == {"https://a/1"}
