@@ -1091,6 +1091,33 @@ def test_negative_keyword_single_word_penalty(store: ContentStore) -> None:
     assert [a["url"] for a in ranked] == ["b", "a"]
 
 
+def test_negative_keyword_matches_word_start_not_inside_words(
+    store: ContentStore,
+) -> None:
+    """Disliked words match at a word start, never inside a longer word."""
+    eng = _engine(store)
+    arts = [
+        {"url": "a", "title": "Elections open next week", "content": ""},
+        {"url": "b", "title": "Selection of the best distros", "content": ""},
+        {"url": "c", "title": "Esports finals tonight", "content": ""},
+        {"url": "d", "title": "Local sports roundup", "content": ""},
+        {"url": "e", "title": "Préélection coverage", "content": ""},
+        {"url": "f", "title": "Élection results", "content": ""},
+    ]
+    ranked = eng.rank_articles(
+        arts, keyword_negative={"election", "sports", "élection"}
+    )
+    by_url = {a["url"]: a["score_breakdown"]["keyword_negative"] for a in ranked}
+    assert by_url == {
+        "a": -2.0,
+        "b": 0.0,
+        "c": 0.0,
+        "d": -2.0,
+        "e": 0.0,
+        "f": -2.0,
+    }
+
+
 def test_negative_keyword_multiword_requires_all_words(store: ContentStore) -> None:
     """A multi-word disliked phrase only matches when every word is present."""
     eng = _engine(store)
