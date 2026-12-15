@@ -1,6 +1,7 @@
 """OpenAI-compatible endpoint provider (v1/chat/completions)."""
 
 import logging
+import math
 import time
 from typing import Any
 
@@ -16,10 +17,22 @@ from condenseit.providers.base import (
     parse_summary_response,
     resolve_digest_language,
 )
+from condenseit.providers.budget import BudgetTracker
 
 logger = logging.getLogger(__name__)
 
 _RETRY_WAITS = [5, 15, 30]
+
+
+def _extract_usage_cost(usage: dict[str, Any]) -> float:
+    raw = usage.get("cost")
+    if isinstance(raw, bool) or raw is None:
+        return 0.0
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return 0.0
+    return value if math.isfinite(value) and value > 0 else 0.0
 
 
 class OpenAISummarizer(SummarizerProvider):
@@ -41,6 +54,7 @@ class OpenAISummarizer(SummarizerProvider):
         temperature: float = 0.3,
         extra_body: dict[str, Any] | None = None,
         detect_contentless: bool = False,
+        budget: BudgetTracker | None = None,
     ) -> None:
         self.model = model
         # Normalise: strip trailing slash so we can always append /chat/completions.
@@ -53,6 +67,7 @@ class OpenAISummarizer(SummarizerProvider):
         self.temperature = temperature
         self.extra_body = dict(extra_body or {})
         self.detect_contentless = detect_contentless
+        self.budget = budget
 
     @property
     def model_name(self) -> str:
@@ -64,6 +79,9 @@ class OpenAISummarizer(SummarizerProvider):
         messages: list[dict[str, str]],
         max_tokens: int | None = None,
     ) -> str:
+        if self.budget and not self.budget.can_spend():
+            raise RuntimeError("OpenAI-compatible daily or monthly budget exceeded")
+
         url = f"{self.base_url}/chat/completions"
         payload: dict[str, Any] = {
             **self.extra_body,
@@ -96,6 +114,18 @@ class OpenAISummarizer(SummarizerProvider):
 
         data = resp.json()  # type: ignore[union-attr]
         telemetry.record_response(data)
+
+        if self.budget:
+            usage_raw = data.get("usage")
+            usage = usage_raw if isinstance(usage_raw, dict) else {}
+            cost = _extract_usage_cost(usage)
+            if cost > 0:
+                self.budget.record_spend(
+                    cost,
+                    model=self.model,
+                    tokens=int(usage.get("total_tokens") or 0),
+                )
+
         choices = data.get("choices", [])
         if not choices:
             return ""

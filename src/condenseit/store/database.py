@@ -114,6 +114,7 @@ class ContentStore:
                     "recorded_at": str,
                     "digest_id": int,
                     "digest_run_id": str,
+                    "provider": str,
                 },
                 pk="id",
             )
@@ -126,6 +127,8 @@ class ContentStore:
                 self.db.execute("ALTER TABLE spending ADD COLUMN digest_id INTEGER")
             if "digest_run_id" not in existing_cols:
                 self.db.execute("ALTER TABLE spending ADD COLUMN digest_run_id TEXT")
+            if "provider" not in existing_cols:
+                self.db.execute("ALTER TABLE spending ADD COLUMN provider TEXT")
         if "api_keys" not in self.db.table_names():
             self.db["api_keys"].create(
                 {
@@ -395,7 +398,7 @@ class ContentStore:
         digest_run_id: str,
         digest_id: int,
     ) -> None:
-        """Associate OpenRouter spend rows from one pipeline run with a digest."""
+        """Associate spend rows from one pipeline run with a digest."""
         if not digest_run_id:
             return
         self.db.execute(

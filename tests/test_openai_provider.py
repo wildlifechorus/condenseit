@@ -791,3 +791,334 @@ class TestSettingsOverlayOpenAI:
         store = self._make_store({})  # no DB value
         result = apply_db_settings(cfg, store)
         assert result.llm.openai_base_url == "http://yaml:1234/v1"
+
+
+# ---------------------------------------------------------------------------
+# Opt-in OpenAI-compatible budget tracking & provider-tagged spending
+# ---------------------------------------------------------------------------
+
+
+class TestBudgetTrackerProviderIsolation:
+    def test_provider_rows_are_tagged_and_isolated(self, tmp_path: Path) -> None:
+        from condenseit.providers.budget import BudgetTracker
+        from condenseit.store.database import ContentStore
+
+        store = ContentStore(db_path=tmp_path / "spend.db")
+        try:
+            or_budget = BudgetTracker(
+                store,
+                daily_limit=1.0,
+                monthly_limit=10.0,
+                digest_run_id="run-1",
+                provider="openrouter",
+            )
+            oa_budget = BudgetTracker(
+                store,
+                daily_limit=0.5,
+                monthly_limit=5.0,
+                digest_run_id="run-1",
+                provider="openai",
+            )
+
+            or_budget.record_spend(0.8, model="or/model", tokens=1000)
+            oa_budget.record_spend(0.2, model="oa/model", tokens=500)
+
+            assert or_budget.today_spend == pytest.approx(0.8)
+            assert or_budget.month_spend == pytest.approx(0.8)
+            assert or_budget.can_spend() is True
+
+            assert oa_budget.today_spend == pytest.approx(0.2)
+            assert oa_budget.month_spend == pytest.approx(0.2)
+            assert oa_budget.can_spend() is True
+
+            # Exhaust OpenRouter daily cap; OpenAI budget must remain unaffected.
+            or_budget.record_spend(0.25, model="or/model", tokens=300)
+            assert or_budget.can_spend() is False
+            assert oa_budget.can_spend() is True
+
+            # Exhaust OpenAI daily cap; total digest spend still links both.
+            oa_budget.record_spend(0.35, model="oa/model", tokens=400)
+            assert oa_budget.can_spend() is False
+
+            rows = list(store.db["spending"].rows)
+            providers = {r["model"]: r["provider"] for r in rows}
+            assert providers == {"or/model": "openrouter", "oa/model": "openai"}
+        finally:
+            store.close()
+
+    def test_legacy_untagged_rows_migrate_and_count_only_for_openrouter(
+        self, tmp_path: Path
+    ) -> None:
+        import sqlite3
+        from datetime import UTC, datetime
+
+        from condenseit.providers.budget import BudgetTracker
+        from condenseit.store.database import ContentStore
+
+        db_path = tmp_path / "legacy.db"
+        conn = sqlite3.connect(str(db_path))
+        conn.execute(
+            "CREATE TABLE spending ("
+            "id INTEGER PRIMARY KEY, amount_usd REAL, model TEXT, "
+            "tokens INTEGER, recorded_at TEXT)"
+        )
+        conn.execute(
+            "INSERT INTO spending (amount_usd, model, tokens, recorded_at) "
+            "VALUES (?, ?, ?, ?)",
+            (0.42, "legacy/model", 250, datetime.now(UTC).isoformat()),
+        )
+        conn.commit()
+        conn.close()
+
+        store = ContentStore(db_path=db_path)
+        try:
+            cols = {
+                row[1]
+                for row in store.db.execute("PRAGMA table_info(spending)").fetchall()
+            }
+            assert "provider" in cols
+
+            or_budget = BudgetTracker(store, daily_limit=1.0, monthly_limit=10.0)
+            oa_budget = BudgetTracker(
+                store, daily_limit=1.0, monthly_limit=10.0, provider="openai"
+            )
+
+            assert or_budget.today_spend == pytest.approx(0.42)
+            assert oa_budget.today_spend == pytest.approx(0.0)
+        finally:
+            store.close()
+
+    def test_single_limit_daily_or_monthly_only(self, tmp_path: Path) -> None:
+        from condenseit.providers.budget import BudgetTracker
+        from condenseit.store.database import ContentStore
+
+        store = ContentStore(db_path=tmp_path / "single.db")
+        try:
+            daily_only = BudgetTracker(
+                store, daily_limit=0.5, monthly_limit=None, provider="openai"
+            )
+            monthly_only = BudgetTracker(
+                store, daily_limit=None, monthly_limit=1.0, provider="openai"
+            )
+
+            assert daily_only.can_spend() is True
+            assert monthly_only.can_spend() is True
+
+            daily_only.record_spend(0.6, model="m", tokens=100)
+            assert daily_only.can_spend() is False
+            assert monthly_only.can_spend() is True
+
+            monthly_only.record_spend(0.5, model="m", tokens=100)
+            assert monthly_only.can_spend() is False
+        finally:
+            store.close()
+
+
+class TestOpenAISummarizerBudget:
+    def _mock_post(self, payload: dict[str, Any]) -> MagicMock:
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = payload
+        mock_resp.raise_for_status = MagicMock()
+        return mock_resp
+
+    def test_no_budget_tracker_is_noop_even_with_usage_cost(self) -> None:
+        summarizer = OpenAISummarizer("m", "http://localhost:8000/v1")
+        assert summarizer.budget is None
+        mock_resp = self._mock_post(
+            {
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"total_tokens": 50, "cost": 0.005},
+            }
+        )
+        with patch("httpx.Client") as mock_cls:
+            mock_cls.return_value.__enter__.return_value.post.return_value = mock_resp
+            assert summarizer._chat([{"role": "user", "content": "hi"}]) == "ok"
+
+    def test_records_usage_cost_when_present(self, tmp_path: Path) -> None:
+        from condenseit.providers.budget import BudgetTracker
+        from condenseit.store.database import ContentStore
+
+        store = ContentStore(db_path=tmp_path / "oa.db")
+        try:
+            budget = BudgetTracker(
+                store, daily_limit=1.0, monthly_limit=None, provider="openai"
+            )
+            summarizer = OpenAISummarizer(
+                "cloud-model", "https://api.example.com/v1", api_key="k", budget=budget
+            )
+            mock_resp = self._mock_post(
+                {
+                    "choices": [
+                        {"message": {"content": "ok"}, "finish_reason": "stop"}
+                    ],
+                    "usage": {"total_tokens": 321, "cost": 0.0042},
+                }
+            )
+            with patch("httpx.Client") as mock_cls:
+                mock_cls.return_value.__enter__.return_value.post.return_value = (
+                    mock_resp
+                )
+                assert summarizer._chat([{"role": "user", "content": "hi"}]) == "ok"
+
+            assert budget.today_spend == pytest.approx(0.0042)
+            rows = list(store.db["spending"].rows)
+            assert len(rows) == 1
+            assert rows[0]["provider"] == "openai"
+            assert rows[0]["model"] == "cloud-model"
+            assert rows[0]["tokens"] == 321
+        finally:
+            store.close()
+
+    @pytest.mark.parametrize(
+        "usage",
+        [
+            None,
+            {},
+            {"total_tokens": 100},
+            {"total_tokens": 100, "cost": 0},
+            {"total_tokens": 100, "cost": -0.1},
+            {"total_tokens": 100, "cost": "not-a-number"},
+            {"total_tokens": 100, "cost": float("nan")},
+            {"total_tokens": 100, "cost": True},
+        ],
+    )
+    def test_skips_recording_when_usage_cost_absent_or_invalid(
+        self, tmp_path: Path, usage: Any
+    ) -> None:
+        from condenseit.providers.budget import BudgetTracker
+        from condenseit.store.database import ContentStore
+
+        store = ContentStore(db_path=tmp_path / "oa_missing.db")
+        try:
+            budget = BudgetTracker(
+                store, daily_limit=1.0, monthly_limit=None, provider="openai"
+            )
+            summarizer = OpenAISummarizer(
+                "cloud-model", "https://api.example.com/v1", budget=budget
+            )
+            payload: dict[str, Any] = {
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]
+            }
+            if usage is not None:
+                payload["usage"] = usage
+            mock_resp = self._mock_post(payload)
+            with patch("httpx.Client") as mock_cls:
+                mock_cls.return_value.__enter__.return_value.post.return_value = (
+                    mock_resp
+                )
+                assert summarizer._chat([{"role": "user", "content": "hi"}]) == "ok"
+
+            assert budget.today_spend == 0.0
+            assert list(store.db["spending"].rows) == []
+        finally:
+            store.close()
+
+    def test_blocks_request_when_budget_exceeded(self, tmp_path: Path) -> None:
+        from condenseit.providers.budget import BudgetTracker
+        from condenseit.store.database import ContentStore
+
+        store = ContentStore(db_path=tmp_path / "oa_cap.db")
+        try:
+            budget = BudgetTracker(
+                store, daily_limit=0.10, monthly_limit=None, provider="openai"
+            )
+            budget.record_spend(0.10, model="cloud-model", tokens=100)
+            summarizer = OpenAISummarizer(
+                "cloud-model", "https://api.example.com/v1", budget=budget
+            )
+            with patch("httpx.Client") as mock_cls:
+                with pytest.raises(RuntimeError, match="budget exceeded"):
+                    summarizer._chat([{"role": "user", "content": "hi"}])
+                mock_cls.assert_not_called()
+        finally:
+            store.close()
+
+
+class TestOpenAIBudgetFactoryAndConfig:
+    def _make_store(self) -> MagicMock:
+        store = MagicMock()
+        store.get_setting.return_value = ""
+        return store
+
+    def test_openai_factory_has_no_budget_by_default(self) -> None:
+        from condenseit.providers.factory import build_summarizer
+
+        cfg = AppConfig()
+        cfg.llm.provider = "openai"
+        cfg.llm.openai_base_url = "http://localhost:11434/v1"
+        with patch("condenseit.providers.factory.SecureKeyStore") as mock_ks:
+            mock_ks.return_value.get_key.return_value = ""
+            summarizer = build_summarizer(cfg, self._make_store())
+
+        assert isinstance(summarizer, OpenAISummarizer)
+        assert summarizer.budget is None
+
+    def test_openai_factory_attaches_budget_when_daily_or_monthly_set(self) -> None:
+        from condenseit.providers.budget import BudgetTracker
+        from condenseit.providers.factory import build_summarizer
+
+        cfg = AppConfig()
+        cfg.llm.provider = "openai"
+        cfg.llm.openai_base_url = "https://api.example.com/v1"
+        cfg.llm.openai_daily_budget_usd = 1.5
+        with patch("condenseit.providers.factory.SecureKeyStore") as mock_ks:
+            mock_ks.return_value.get_key.return_value = ""
+            summarizer = build_summarizer(
+                cfg, self._make_store(), digest_run_id="run-42"
+            )
+
+        assert isinstance(summarizer, OpenAISummarizer)
+        assert isinstance(summarizer.budget, BudgetTracker)
+        assert summarizer.budget.daily_limit == 1.5
+        assert summarizer.budget.monthly_limit is None
+        assert summarizer.budget.provider == "openai"
+        assert summarizer.budget.digest_run_id == "run-42"
+
+    def test_fallback_openai_attaches_budget_when_monthly_set(self) -> None:
+        from condenseit.providers.budget import BudgetTracker
+        from condenseit.providers.factory import build_summarizer
+        from condenseit.providers.fallback_chain import FallbackChainProvider
+
+        cfg = AppConfig()
+        cfg.llm.provider = "fallback"
+        cfg.llm.fallback_provider = "openai"
+        cfg.llm.openai_base_url = "https://api.example.com/v1"
+        cfg.llm.openai_monthly_budget_usd = 12.0
+        with patch("condenseit.providers.factory.SecureKeyStore") as mock_ks:
+            mock_ks.return_value.get_key.return_value = ""
+            summarizer = build_summarizer(
+                cfg, self._make_store(), digest_run_id="run-99"
+            )
+
+        assert isinstance(summarizer, FallbackChainProvider)
+        assert isinstance(summarizer.fallback, OpenAISummarizer)
+        assert isinstance(summarizer.fallback.budget, BudgetTracker)
+        assert summarizer.fallback.budget.daily_limit is None
+        assert summarizer.fallback.budget.monthly_limit == 12.0
+        assert summarizer.fallback.budget.provider == "openai"
+        assert summarizer.fallback.budget.digest_run_id == "run-99"
+
+    def test_openai_budget_yaml_loading_and_validation(self, tmp_path: Path) -> None:
+        from pydantic import ValidationError
+
+        cfg_yaml = tmp_path / "cfg.yaml"
+        cfg_yaml.write_text(
+            "llm:\n"
+            "  provider: openai\n"
+            "  openai_base_url: https://api.example.com/v1\n"
+            "  openai_daily_budget_usd: 2.5\n"
+            "  openai_monthly_budget_usd: 25.0\n",
+            encoding="utf-8",
+        )
+        cfg = load_config(cfg_yaml)
+        assert cfg.llm.openai_daily_budget_usd == 2.5
+        assert cfg.llm.openai_monthly_budget_usd == 25.0
+
+        bad_yaml = tmp_path / "bad.yaml"
+        bad_yaml.write_text(
+            "llm:\n  openai_daily_budget_usd: -1.0\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValidationError):
+            load_config(bad_yaml)
