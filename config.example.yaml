@@ -192,21 +192,24 @@ output:
 # ---------------------------------------------------------------------------
 # LLM configuration
 #
-# Three modes:
-#   Local:    provider: "ollama"     - runs on your Mac/server with Ollama
-#   Remote:   provider: "openrouter" - uses OpenRouter cloud API
-#   Both:     provider: "fallback"   - tries Ollama first, falls back to OpenRouter
-#   OpenAI-compat: provider: "openai" - any /v1/chat/completions server
+# Four modes:
+#   Local:         provider: "ollama"     - runs on your Mac/server with Ollama
+#   Remote:        provider: "openrouter" - uses OpenRouter cloud API
+#   Fallback:      provider: "fallback"   - tries Ollama first, then falls back to
+#                                           llm.fallback_provider ("openrouter" or "openai")
+#   OpenAI-compat: provider: "openai"     - any /v1/chat/completions server
 # ---------------------------------------------------------------------------
 llm:
   provider: "openrouter"
+  # Cloud target used when provider is "fallback": "openrouter" (default) or "openai".
+  # fallback_provider: "openrouter"
 
   # Local Ollama (used when provider is "ollama" or "fallback")
   ollama_host: "${OLLAMA_HOST:-http://localhost:11434}"
   # Set to false when connecting to a remote Ollama instance.
   manage_lifecycle: true
 
-  # OpenRouter (used when provider is "openrouter" or "fallback")
+  # OpenRouter (used when provider is "openrouter", or "fallback" with fallback_provider: "openrouter")
   # API key comes from OPENROUTER_API_KEY env var (required by default).
   openrouter_model: "qwen/qwen3.5-flash-02-23"
   # Hard limits to prevent runaway costs. Pipeline stops if exceeded.
@@ -215,7 +218,7 @@ llm:
   # When true, picks the cheapest available model (re-checked hourly).
   openrouter_pick_cheapest: false
 
-  # OpenAI-compatible endpoint (used when provider is "openai")
+  # OpenAI-compatible endpoint (used when provider is "openai", or "fallback" with fallback_provider: "openai")
   # Works with any server that exposes /v1/chat/completions:
   #   Ollama compat layer, LM Studio, vLLM, llama.cpp, text-generation-inference,
   #   real OpenAI (https://api.openai.com/v1), Azure OpenAI, etc.

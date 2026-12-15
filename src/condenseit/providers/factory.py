@@ -12,28 +12,25 @@ from condenseit.store.database import ContentStore
 from condenseit.store.secure_keys import SecureKeyStore
 
 
-def build_summarizer(
+def _build_ollama(config: AppConfig) -> OllamaSummarizer:
+    return OllamaSummarizer(
+        model=config.model,
+        host=config.llm.ollama_host,
+        max_key_takeaways=config.max_key_takeaways,
+        max_summary_paragraphs=config.max_summary_paragraphs,
+        digest_language=config.digest_language,
+        detect_contentless=config.drop_contentless,
+    )
+
+
+def _build_cloud_provider(
+    target: str,
     config: AppConfig,
     store: ContentStore,
+    keys: SecureKeyStore,
     digest_run_id: str = "",
 ) -> SummarizerProvider:
-    keys = SecureKeyStore(store)
-    provider = config.llm.provider.lower()
-    model = config.model
-    max_takeaways = config.max_key_takeaways
-    max_paragraphs = config.max_summary_paragraphs
-
-    if provider == "ollama":
-        return OllamaSummarizer(
-            model=model,
-            host=config.llm.ollama_host,
-            max_key_takeaways=max_takeaways,
-            max_summary_paragraphs=max_paragraphs,
-            digest_language=config.digest_language,
-            detect_contentless=config.drop_contentless,
-        )
-
-    if provider == "openai":
+    if target == "openai":
         api_key = keys.get_key("openai") or config.llm.openai_api_key
         if not config.llm.openai_base_url:
             raise ValueError(
@@ -41,11 +38,11 @@ def build_summarizer(
                 "(llm.openai_base_url or OPENAI_API_BASE_URL)"
             )
         return OpenAISummarizer(
-            model=config.llm.openai_model or model,
+            model=config.llm.openai_model or config.model,
             base_url=config.llm.openai_base_url,
             api_key=api_key,
-            max_key_takeaways=max_takeaways,
-            max_summary_paragraphs=max_paragraphs,
+            max_key_takeaways=config.max_key_takeaways,
+            max_summary_paragraphs=config.max_summary_paragraphs,
             digest_language=config.digest_language,
             max_tokens=config.llm.openai_max_tokens,
             temperature=config.llm.openai_temperature,
@@ -53,44 +50,67 @@ def build_summarizer(
             detect_contentless=config.drop_contentless,
         )
 
-    or_key = keys.get_key("openrouter") or config.llm.openrouter_api_key
-    if not or_key:
-        raise ValueError("OpenRouter API key required (admin or OPENROUTER_API_KEY)")
+    if target == "openrouter":
+        or_key = keys.get_key("openrouter") or config.llm.openrouter_api_key
+        if not or_key:
+            raise ValueError(
+                "OpenRouter API key required (admin or OPENROUTER_API_KEY)"
+            )
 
-    budget = BudgetTracker(
-        store,
-        config.llm.openrouter_daily_budget_usd,
-        config.llm.openrouter_monthly_budget_usd,
-        digest_run_id=digest_run_id,
-    )
-    or_model = config.llm.openrouter_model or model
-    if config.llm.openrouter_pick_cheapest:
-        picked = pick_cheapest_text_model()
-        if picked:
-            or_model = picked
+        budget = BudgetTracker(
+            store,
+            config.llm.openrouter_daily_budget_usd,
+            config.llm.openrouter_monthly_budget_usd,
+            digest_run_id=digest_run_id,
+        )
+        or_model = config.llm.openrouter_model or config.model
+        if config.llm.openrouter_pick_cheapest:
+            picked = pick_cheapest_text_model()
+            if picked:
+                or_model = picked
 
-    cloud = OpenRouterSummarizer(
-        or_model,
-        or_key,
-        budget=budget,
-        max_key_takeaways=max_takeaways,
-        max_summary_paragraphs=max_paragraphs,
-        digest_language=config.digest_language,
-        detect_contentless=config.drop_contentless,
-    )
-
-    if provider == "openrouter":
-        return cloud
-
-    if provider == "fallback":
-        ollama = OllamaSummarizer(
-            model=model,
-            host=config.llm.ollama_host,
-            max_key_takeaways=max_takeaways,
-            max_summary_paragraphs=max_paragraphs,
+        return OpenRouterSummarizer(
+            or_model,
+            or_key,
+            budget=budget,
+            max_key_takeaways=config.max_key_takeaways,
+            max_summary_paragraphs=config.max_summary_paragraphs,
             digest_language=config.digest_language,
             detect_contentless=config.drop_contentless,
         )
-        return FallbackChainProvider(ollama, cloud)
+
+    raise ValueError(f"Unknown llm.fallback_provider: {target}")
+
+
+def build_summarizer(
+    config: AppConfig,
+    store: ContentStore,
+    digest_run_id: str = "",
+) -> SummarizerProvider:
+    keys = SecureKeyStore(store)
+    provider = config.llm.provider.lower()
+
+    if provider == "ollama":
+        return _build_ollama(config)
+
+    if provider in ("openai", "openrouter"):
+        return _build_cloud_provider(
+            provider,
+            config,
+            store,
+            keys,
+            digest_run_id=digest_run_id,
+        )
+
+    if provider == "fallback":
+        fallback_target = config.llm.fallback_provider.lower()
+        cloud = _build_cloud_provider(
+            fallback_target,
+            config,
+            store,
+            keys,
+            digest_run_id=digest_run_id,
+        )
+        return FallbackChainProvider(_build_ollama(config), cloud)
 
     raise ValueError(f"Unknown llm.provider: {provider}")

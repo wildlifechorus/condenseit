@@ -205,7 +205,11 @@ Episode or channel artwork is used when the feed provides it.
 
 ## LLM
 
-- `llm.provider`: `ollama`, `openrouter`, `fallback` (local then cloud), or `openai`.
+- `llm.provider`: `ollama`, `openrouter`, `fallback` (local Ollama then cloud), or `openai`.
+- `llm.fallback_provider`: cloud target used when `llm.provider` is `"fallback"`.
+  Defaults to `"openrouter"`. Set to `"openai"` to fall back to an
+  OpenAI-compatible endpoint using the `llm.openai_*` settings below (in that
+  mode `OPENROUTER_API_KEY` is not required).
 - `llm.openrouter_pick_cheapest`: when `true`, the cheapest suitable text model from
   the public OpenRouter catalog is chosen (cached about one hour). You still need
   an API key for requests.
@@ -237,6 +241,17 @@ llm:
 ```
 
 Set `OPENAI_API_KEY` in `.env` (required if the server enforces authentication; use any placeholder value for servers that don't).
+
+To try local Ollama first and fall back to an OpenAI-compatible endpoint on error:
+
+```yaml
+llm:
+  provider: "fallback"
+  fallback_provider: "openai"
+  ollama_host: "${OLLAMA_HOST:-http://localhost:11434}"
+  openai_base_url: "${OPENAI_API_BASE_URL}"
+  openai_model: "gpt-4o-mini"
+```
 
 The `openai_base_url` and `openai_model` can also be changed live in **Admin > LLM** without restarting the server.
 

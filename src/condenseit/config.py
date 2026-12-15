@@ -184,6 +184,8 @@ class OutputConfig(BaseModel):
 
 class LlmConfig(BaseModel):
     provider: str = "openrouter"
+    # Cloud target when provider is "fallback": "openrouter" (default) or "openai".
+    fallback_provider: Literal["openrouter", "openai"] = "openrouter"
     ollama_host: str = "http://localhost:11434"
     manage_lifecycle: bool = True
     openrouter_api_key: str = ""
@@ -191,7 +193,7 @@ class LlmConfig(BaseModel):
     openrouter_daily_budget_usd: float = 1.0
     openrouter_monthly_budget_usd: float = 10.0
     openrouter_pick_cheapest: bool = False
-    # OpenAI-compatible endpoint (provider: "openai")
+    # OpenAI-compatible endpoint (provider: "openai" or fallback_provider: "openai")
     openai_base_url: str = ""
     openai_api_key: str = ""
     openai_model: str = ""
