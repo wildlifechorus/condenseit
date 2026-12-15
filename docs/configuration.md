@@ -370,9 +370,11 @@ relevance:
   disliked_keywords: ["crypto", "sports", "celebrity news"]
 ```
 
-Single words use a substring match; multi-word phrases match only when every
-word is present in the title or content (so `celebrity news` penalises an article
-containing both words, not just `news`).
+Words match at the start of a word, case-insensitive: `election` also catches
+`elections` but not `selection`, and `sports` does not fire on `esports`. Multi-word
+phrases match only when every word is present in the title or content (so
+`celebrity news` penalises an article containing both words, not just `news`).
+Dislikes learned from low ratings follow the same rule.
 
 ### Category balancing gate
 
