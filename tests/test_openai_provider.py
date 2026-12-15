@@ -1014,6 +1014,75 @@ class TestOpenAISummarizerBudget:
         finally:
             store.close()
 
+    def test_warns_once_when_budget_set_and_usage_cost_missing(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        import logging
+
+        from condenseit.providers.budget import BudgetTracker
+        from condenseit.store.database import ContentStore
+
+        store = ContentStore(db_path=tmp_path / "oa_warn.db")
+        try:
+            budget = BudgetTracker(
+                store, daily_limit=1.0, monthly_limit=None, provider="openai"
+            )
+            summarizer = OpenAISummarizer(
+                "cloud-model", "https://api.example.com/v1", budget=budget
+            )
+            mock_resp = self._mock_post(
+                {
+                    "choices": [
+                        {"message": {"content": "ok"}, "finish_reason": "stop"}
+                    ],
+                    "usage": {"total_tokens": 100},
+                }
+            )
+            with (
+                caplog.at_level(
+                    logging.WARNING, logger="condenseit.providers.openai_provider"
+                ),
+                patch("httpx.Client") as mock_cls,
+            ):
+                mock_cls.return_value.__enter__.return_value.post.return_value = (
+                    mock_resp
+                )
+                assert summarizer._chat([{"role": "user", "content": "first"}]) == "ok"
+                assert summarizer._chat([{"role": "user", "content": "second"}]) == "ok"
+
+            warnings = [
+                r.message
+                for r in caplog.records
+                if r.levelno == logging.WARNING and "usage.cost" in r.message
+            ]
+            assert len(warnings) == 1
+            assert list(store.db["spending"].rows) == []
+        finally:
+            store.close()
+
+    def test_no_warning_without_budget_when_usage_cost_missing(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        import logging
+
+        summarizer = OpenAISummarizer("local-model", "http://localhost:8000/v1")
+        mock_resp = self._mock_post(
+            {
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"total_tokens": 100},
+            }
+        )
+        with (
+            caplog.at_level(
+                logging.WARNING, logger="condenseit.providers.openai_provider"
+            ),
+            patch("httpx.Client") as mock_cls,
+        ):
+            mock_cls.return_value.__enter__.return_value.post.return_value = mock_resp
+            assert summarizer._chat([{"role": "user", "content": "hi"}]) == "ok"
+
+        assert [r for r in caplog.records if "usage.cost" in r.message] == []
+
     def test_blocks_request_when_budget_exceeded(self, tmp_path: Path) -> None:
         from condenseit.providers.budget import BudgetTracker
         from condenseit.store.database import ContentStore

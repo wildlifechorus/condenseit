@@ -24,15 +24,15 @@ logger = logging.getLogger(__name__)
 _RETRY_WAITS = [5, 15, 30]
 
 
-def _extract_usage_cost(usage: dict[str, Any]) -> float:
+def _extract_usage_cost(usage: dict[str, Any]) -> float | None:
     raw = usage.get("cost")
     if isinstance(raw, bool) or raw is None:
-        return 0.0
+        return None
     try:
         value = float(raw)
     except (TypeError, ValueError):
-        return 0.0
-    return value if math.isfinite(value) and value > 0 else 0.0
+        return None
+    return value if math.isfinite(value) and value >= 0 else None
 
 
 class OpenAISummarizer(SummarizerProvider):
@@ -68,6 +68,7 @@ class OpenAISummarizer(SummarizerProvider):
         self.extra_body = dict(extra_body or {})
         self.detect_contentless = detect_contentless
         self.budget = budget
+        self._warned_missing_cost = False
 
     @property
     def model_name(self) -> str:
@@ -119,7 +120,14 @@ class OpenAISummarizer(SummarizerProvider):
             usage_raw = data.get("usage")
             usage = usage_raw if isinstance(usage_raw, dict) else {}
             cost = _extract_usage_cost(usage)
-            if cost > 0:
+            if cost is None:
+                if not self._warned_missing_cost:
+                    self._warned_missing_cost = True
+                    logger.warning(
+                        "OpenAI-compatible budget is set but the server returned no "
+                        "usage.cost; spend is not being tracked"
+                    )
+            elif cost > 0:
                 self.budget.record_spend(
                     cost,
                     model=self.model,

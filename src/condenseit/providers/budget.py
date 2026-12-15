@@ -5,9 +5,6 @@ from datetime import UTC, date, datetime
 
 from condenseit.store.database import ContentStore
 
-_SPEND_SUM_ALL_SQL = (
-    "SELECT COALESCE(SUM(amount_usd), 0) FROM spending WHERE recorded_at >= ?"
-)
 _SPEND_SUM_PROVIDER_SQL = (
     "SELECT COALESCE(SUM(amount_usd), 0) FROM spending"
     " WHERE recorded_at >= ? AND provider = ?"
@@ -38,9 +35,7 @@ class BudgetTracker:
 
     def _sum_since(self, since: str) -> float:
         with self._lock:
-            if not self.provider:
-                row = self.store.db.execute(_SPEND_SUM_ALL_SQL, [since]).fetchone()
-            elif self.provider == "openrouter":
+            if self.provider == "openrouter":
                 row = self.store.db.execute(
                     _SPEND_SUM_OPENROUTER_SQL,
                     [since, self.provider],

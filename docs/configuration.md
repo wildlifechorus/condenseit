@@ -230,8 +230,10 @@ others.
 | `llm.openai_temperature` | `OPENAI_TEMPERATURE` | Sampling temperature, 0-2 (default `0.3`). |
 | `llm.openai_extra_body` | `OPENAI_EXTRA_BODY` (JSON object) | Extra top-level request fields, e.g. `{"chat_template_kwargs": {"enable_thinking": false}}`. Cannot override model, messages, temperature or max_tokens. |
 | `llm.openai_api_key` | `OPENAI_API_KEY` | API key. Can be any non-empty string for local servers that don't authenticate. |
-| `llm.openai_daily_budget_usd` | — | Optional daily spend cap in USD (unset by default so local servers stay no-op). Records `usage.cost` when returned by the server, tracked separately from OpenRouter spend. |
-| `llm.openai_monthly_budget_usd` | — | Optional monthly spend cap in USD (unset by default so local servers stay no-op). Records `usage.cost` when returned by the server, tracked separately from OpenRouter spend. |
+| `llm.openai_daily_budget_usd` | — | Optional daily spend cap in USD (unset by default so local servers stay no-op). Tracked separately from OpenRouter spend; only applies on servers that return `usage.cost`. |
+| `llm.openai_monthly_budget_usd` | — | Optional monthly spend cap in USD (unset by default so local servers stay no-op). Tracked separately from OpenRouter spend; only applies on servers that return `usage.cost`. |
+
+The `openai_daily_budget_usd` and `openai_monthly_budget_usd` caps only take effect on servers that return `usage.cost` in `/v1/chat/completions` responses. With servers that do not return `usage.cost`, no spend is recorded, a warning is logged once, and the caps never trigger.
 
 Example minimal config for a local vLLM or LM Studio server:
 

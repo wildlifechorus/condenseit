@@ -232,7 +232,7 @@ llm:
   # openai_temperature: 0.3
   # openai_extra_body: {}   # e.g. {chat_template_kwargs: {enable_thinking: false}}
   # Optional spend caps (opt-in; unset by default so local servers stay no-op).
-  # Records usage.cost when returned by the server, tracked separately from OpenRouter.
+  # Only takes effect on servers that return usage.cost; tracked separately from OpenRouter.
   # openai_daily_budget_usd: 1.0
   # openai_monthly_budget_usd: 10.0
 
