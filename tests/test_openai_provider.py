@@ -606,6 +606,154 @@ class TestBuildSummarizerOpenAI:
                     build_summarizer(cfg, self._make_store())
 
 
+class TestBuildSummarizerFallback:
+    def _make_store(self) -> MagicMock:
+        store = MagicMock()
+        store.get_setting.return_value = ""
+        return store
+
+    def _make_config(self, **llm_kwargs: Any) -> AppConfig:
+        cfg = AppConfig()
+        for k, v in llm_kwargs.items():
+            setattr(cfg.llm, k, v)
+        return cfg
+
+    def test_default_fallback_provider_is_openrouter(self) -> None:
+        from condenseit.providers.factory import build_summarizer
+        from condenseit.providers.fallback_chain import FallbackChainProvider
+        from condenseit.providers.ollama_provider import OllamaSummarizer
+        from condenseit.providers.openrouter_provider import OpenRouterSummarizer
+
+        cfg = self._make_config(
+            provider="fallback",
+            openrouter_api_key="or-key",
+            openrouter_model="qwen/qwen3.5-flash-02-23",
+        )
+        assert cfg.llm.fallback_provider == "openrouter"
+        with (
+            patch("condenseit.providers.factory.SecureKeyStore") as mock_ks,
+            patch("condenseit.providers.factory.BudgetTracker"),
+        ):
+            mock_ks.return_value.get_key.return_value = ""
+            summarizer = build_summarizer(cfg, self._make_store())
+
+        assert isinstance(summarizer, FallbackChainProvider)
+        assert isinstance(summarizer.primary, OllamaSummarizer)
+        assert isinstance(summarizer.fallback, OpenRouterSummarizer)
+        assert summarizer.fallback.model_name == "qwen/qwen3.5-flash-02-23"
+
+    def test_fallback_to_openrouter_explicit_requires_key(self) -> None:
+        from condenseit.providers.factory import build_summarizer
+
+        cfg = self._make_config(
+            provider="fallback",
+            fallback_provider="openrouter",
+            openrouter_api_key="",
+        )
+        with patch("condenseit.providers.factory.SecureKeyStore") as mock_ks:
+            mock_ks.return_value.get_key.return_value = ""
+            with pytest.raises(ValueError, match="OpenRouter API key required"):
+                build_summarizer(cfg, self._make_store())
+
+    def test_fallback_to_openai_builds_chain_without_openrouter_key(self) -> None:
+        from condenseit.providers.factory import build_summarizer
+        from condenseit.providers.fallback_chain import FallbackChainProvider
+        from condenseit.providers.ollama_provider import OllamaSummarizer
+
+        cfg = self._make_config(
+            provider="fallback",
+            fallback_provider="openai",
+            openrouter_api_key="",
+            openai_base_url="https://api.example.com/v1",
+            openai_api_key="sk-cloud",
+            openai_model="cloud-model",
+            openai_max_tokens=2048,
+            openai_temperature=0.5,
+            openai_extra_body={"top_k": 40},
+        )
+        with patch("condenseit.providers.factory.SecureKeyStore") as mock_ks:
+            mock_ks.return_value.get_key.return_value = ""
+            summarizer = build_summarizer(cfg, self._make_store())
+
+        assert isinstance(summarizer, FallbackChainProvider)
+        assert isinstance(summarizer.primary, OllamaSummarizer)
+        assert isinstance(summarizer.fallback, OpenAISummarizer)
+        assert summarizer.fallback.base_url == "https://api.example.com/v1"
+        assert summarizer.fallback.api_key == "sk-cloud"
+        assert summarizer.fallback.model_name == "cloud-model"
+        assert summarizer.fallback.max_tokens == 2048
+        assert summarizer.fallback.temperature == 0.5
+        assert summarizer.fallback.extra_body == {"top_k": 40}
+        mock_ks.return_value.get_key.assert_called_once_with("openai")
+
+    def test_fallback_to_openai_uses_top_level_model_and_secure_store_key(self) -> None:
+        from condenseit.providers.factory import build_summarizer
+        from condenseit.providers.fallback_chain import FallbackChainProvider
+
+        cfg = self._make_config(
+            provider="fallback",
+            fallback_provider="openai",
+            openai_base_url="http://localhost:1234/v1",
+            openai_api_key="sk-from-config",
+            openai_model="",
+        )
+        cfg.model = "shared-model"
+        with patch("condenseit.providers.factory.SecureKeyStore") as mock_ks:
+            mock_ks.return_value.get_key.return_value = "sk-from-store"
+            summarizer = build_summarizer(cfg, self._make_store())
+
+        assert isinstance(summarizer, FallbackChainProvider)
+        assert isinstance(summarizer.fallback, OpenAISummarizer)
+        assert summarizer.fallback.model_name == "shared-model"
+        assert summarizer.fallback.api_key == "sk-from-store"
+
+    def test_fallback_to_openai_missing_base_url_raises(self) -> None:
+        from condenseit.providers.factory import build_summarizer
+
+        cfg = self._make_config(
+            provider="fallback",
+            fallback_provider="openai",
+            openai_base_url="",
+            openai_api_key="sk-cloud",
+        )
+        with patch("condenseit.providers.factory.SecureKeyStore") as mock_ks:
+            mock_ks.return_value.get_key.return_value = ""
+            with pytest.raises(ValueError, match="base URL required"):
+                build_summarizer(cfg, self._make_store())
+
+    def test_fallback_provider_from_yaml(self, tmp_path: Path) -> None:
+        cfg_yaml = tmp_path / "cfg.yaml"
+        cfg_yaml.write_text(
+            "llm:\n  provider: fallback\n  fallback_provider: openai\n"
+            "  openai_base_url: http://localhost:8000/v1\n",
+            encoding="utf-8",
+        )
+        cfg = load_config(cfg_yaml)
+        assert cfg.llm.provider == "fallback"
+        assert cfg.llm.fallback_provider == "openai"
+
+    def test_invalid_fallback_provider_rejected_by_config(self, tmp_path: Path) -> None:
+        from pydantic import ValidationError
+
+        cfg_yaml = tmp_path / "cfg.yaml"
+        cfg_yaml.write_text(
+            "llm:\n  provider: fallback\n  fallback_provider: bogus\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValidationError):
+            load_config(cfg_yaml)
+
+    def test_unknown_fallback_provider_in_factory_raises(self) -> None:
+        from condenseit.providers.factory import build_summarizer
+
+        cfg = self._make_config(provider="fallback")
+        cfg.llm.fallback_provider = "bogus"  # type: ignore[assignment]
+        with patch("condenseit.providers.factory.SecureKeyStore") as mock_ks:
+            mock_ks.return_value.get_key.return_value = ""
+            with pytest.raises(ValueError, match="Unknown llm.fallback_provider"):
+                build_summarizer(cfg, self._make_store())
+
+
 # ---------------------------------------------------------------------------
 # Settings overlay: DB overrides
 # ---------------------------------------------------------------------------

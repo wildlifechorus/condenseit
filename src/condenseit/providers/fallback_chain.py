@@ -1,4 +1,4 @@
-"""Try local Ollama first, then OpenRouter."""
+"""Try a primary summarizer first, then fall back to a secondary provider."""
 
 import logging
 from typing import Any

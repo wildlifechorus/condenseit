@@ -15,6 +15,7 @@ def test_app_config_defaults() -> None:
     assert cfg.max_articles_per_digest == 50
     assert cfg.max_article_age_hours == 36
     assert cfg.llm.provider == "openrouter"
+    assert cfg.llm.fallback_provider == "openrouter"
     assert cfg.vps.enabled is True
     assert cfg.preferred_languages == []
 
