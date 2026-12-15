@@ -205,6 +205,10 @@ class LlmConfig(BaseModel):
     # (e.g. ``{"chat_template_kwargs": {"enable_thinking": false}}``). The
     # model, messages, temperature and max_tokens fields cannot be overridden.
     openai_extra_body: dict[str, Any] = Field(default_factory=dict)
+    # Optional spend caps for the OpenAI-compatible provider (opt-in;
+    # unset by default so local Ollama/vLLM/llama.cpp setups stay no-op).
+    openai_daily_budget_usd: float | None = Field(default=None, ge=0.0)
+    openai_monthly_budget_usd: float | None = Field(default=None, ge=0.0)
 
 
 class VpsConfig(BaseModel):

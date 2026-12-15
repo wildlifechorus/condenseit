@@ -37,6 +37,18 @@ def _build_cloud_provider(
                 "OpenAI-compatible base URL required "
                 "(llm.openai_base_url or OPENAI_API_BASE_URL)"
             )
+        budget: BudgetTracker | None = None
+        if (
+            config.llm.openai_daily_budget_usd is not None
+            or config.llm.openai_monthly_budget_usd is not None
+        ):
+            budget = BudgetTracker(
+                store,
+                config.llm.openai_daily_budget_usd,
+                config.llm.openai_monthly_budget_usd,
+                digest_run_id=digest_run_id,
+                provider="openai",
+            )
         return OpenAISummarizer(
             model=config.llm.openai_model or config.model,
             base_url=config.llm.openai_base_url,
@@ -48,6 +60,7 @@ def _build_cloud_provider(
             temperature=config.llm.openai_temperature,
             extra_body=config.llm.openai_extra_body,
             detect_contentless=config.drop_contentless,
+            budget=budget,
         )
 
     if target == "openrouter":
@@ -62,6 +75,7 @@ def _build_cloud_provider(
             config.llm.openrouter_daily_budget_usd,
             config.llm.openrouter_monthly_budget_usd,
             digest_run_id=digest_run_id,
+            provider="openrouter",
         )
         or_model = config.llm.openrouter_model or config.model
         if config.llm.openrouter_pick_cheapest:
