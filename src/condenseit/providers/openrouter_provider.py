@@ -73,14 +73,15 @@ class OpenRouterSummarizer(SummarizerProvider):
                     json=payload,
                     headers=headers,
                 )
-                if resp.status_code != 429:
+                if resp.status_code not in (429, 502, 503, 504):
                     resp.raise_for_status()
                     break
                 if attempt >= len(_RETRY_WAITS):
                     resp.raise_for_status()
                 wait = int(resp.headers.get("Retry-After") or _RETRY_WAITS[attempt])
                 logger.warning(
-                    "OpenRouter 429 rate limit; retrying in %ds (attempt %d/%d)",
+                    "OpenRouter HTTP %d; retrying in %ds (attempt %d/%d)",
+                    resp.status_code,
                     wait,
                     attempt + 1,
                     len(_RETRY_WAITS),
